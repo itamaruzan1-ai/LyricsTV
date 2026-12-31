@@ -9,6 +9,7 @@
     <string name="set_auto_on">פתיחה אוטומטית כשמתחילה מוזיקה: פועל</string>
     <string name="set_auto_off">פתיחה אוטומטית כשמתחילה מוזיקה: כבוי</string>
     <string name="set_overlay">הרשאה לפתיחה אוטומטית</string>
+    <string name="set_sync_all">להחיל את התזמון של השיר הזה על כל השירים</string>
     <string name="set_sync_reset">איפוס תזמון המילים</string>
     <string name="set_source">מקור המילים: %1$s</string>
     <string name="rename">שם ב-AirPlay</string>

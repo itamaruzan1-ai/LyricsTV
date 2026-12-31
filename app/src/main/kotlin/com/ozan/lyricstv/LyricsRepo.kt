@@ -29,9 +29,9 @@ class LyricsRepo(cacheRoot: File) {
                 if (cached.wordSync || System.currentTimeMillis() - file.lastModified() < RECHECK_MS) return@withContext true
             }
             val found = mutableListOf<Lyrics>()
-            cached?.let { found += it }
             val lock = Mutex()
             var shown: Lyrics? = cached
+            var choice: Lyrics? = null
             val name = cleanTitle(title)
             val who = mainArtist(artist)
             val sec = (durationMs / 1000.0).roundToInt()
@@ -42,9 +42,12 @@ class LyricsRepo(cacheRoot: File) {
                     lock.withLock {
                         found += r
                         val best = LyricsParser.best(found) ?: return@withLock
-                        if (best !== shown) {
-                            shown = best
-                            show(best)
+                        choice = best
+                        val ready = LyricsParser.settle(best, found)
+                        val old = shown
+                        if (old == null || ready.rank > old.rank || (old !== cached && ready != old)) {
+                            shown = ready
+                            show(ready)
                         }
                     }
                 }
@@ -54,7 +57,8 @@ class LyricsRepo(cacheRoot: File) {
                 ask { lyricsPlus(name, artist, album, durationMs) }
                 ask { unison(name, who, sec) }
             }
-            shown?.takeIf { it !== cached }?.let { write(file, it) }
+            val last = choice?.let { LyricsParser.settle(it, found) }
+            if (last != null && (cached == null || last.rank >= cached.rank)) write(file, last)
             shown != null
         }
 
@@ -157,12 +161,12 @@ class LyricsRepo(cacheRoot: File) {
         if (!f.exists()) return null
         val o = JSONObject(f.readText())
         val a = o.getJSONArray("lines")
-        Lyrics((0 until a.length()).map { dec(a.getJSONObject(it)) }, o.getString("source"), o.getInt("rank"))
+        Lyrics((0 until a.length()).map { dec(a.getJSONObject(it)) }, o.getString("source"), o.getInt("rank"), o.getLong("shift"))
     }.getOrNull()
 
     private fun write(f: File, l: Lyrics) {
         runCatching {
-            f.writeText(JSONObject().put("source", l.source).put("rank", l.rank)
+            f.writeText(JSONObject().put("shift", l.shiftMs).put("source", l.source).put("rank", l.rank)
                 .put("lines", JSONArray().apply { l.lines.forEach { put(enc(it)) } }).toString())
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(400)?.forEach { it.delete() }
         }

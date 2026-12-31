@@ -99,6 +99,23 @@ class CoreTest {
         assertEquals("פה", l.text.substring(l.words[1].from, l.words[1].to))
     }
 
+    @Test fun sourcesVoteOnTiming() {
+        val text = listOf("first line here", "second one now", "third goes on", "fourth is short", "fifth again", "sixth and last")
+        fun at(ms: Long, rank: Int) = Lyrics(text.mapIndexed { i, s ->
+            LyricLine(i * 4000L + ms, i * 4000L + ms + 3000, s, listOf(Word(i * 4000L + ms, i * 4000L + ms + 500, 0, 5))) }, "", rank)
+        val early = at(1000, 90)
+        val fixed = LyricsParser.settle(early, listOf(early, at(1600, 50), at(1650, 44)))
+        assertEquals(1650L, fixed.lines[0].start)
+        assertEquals(1650L, fixed.lines[0].words[0].start)
+        // one other opinion, or two that disagree, change nothing
+        assertTrue(LyricsParser.settle(early, listOf(early, at(1600, 50))) === early)
+        assertTrue(LyricsParser.settle(early, listOf(early, at(1600, 50), at(300, 44))) === early)
+        assertTrue(LyricsParser.settle(early, listOf(early, at(1040, 50), at(1060, 44))) === early)
+        // a recording at another speed is not comparable
+        val fast = early.copy(lines = early.lines.mapIndexed { i, l -> l.copy(start = l.start + i * 900L) })
+        assertNull(LyricsParser.delay(early, fast))
+    }
+
     @Test fun wrongSongIsRejected() {
         fun lyr(rank: Int, vararg t: String) = Lyrics(t.mapIndexed { i, s -> LyricLine(i * 5000L + 1, i * 5000L + 4000, s) }, "", rank)
         val exact = lyr(LyricsParser.RANK_EXACT_LINES, "red apple tree", "green river stone", "blue window")

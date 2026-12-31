@@ -19,7 +19,7 @@ data class LyricLine(
     val second: Boolean = false,
 )
 
-data class Lyrics(val lines: List<LyricLine>, val source: String, val rank: Int) {
+data class Lyrics(val lines: List<LyricLine>, val source: String, val rank: Int, val shiftMs: Long = 0) {
     val wordSync: Boolean get() = lines.any { it.words.size > 1 }
 }
 
@@ -209,6 +209,47 @@ object LyricsParser {
     fun best(found: List<Lyrics>): Lyrics? {
         val exact = found.firstOrNull { it.rank == RANK_EXACT_LINES }
         return found.filter { exact == null || it === exact || agreement(it, exact) >= 0.3 }.maxByOrNull { it.rank }
+    }
+
+    private fun plain(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    /** How much later [b] places the same lines than [a]; null when they cannot be compared. */
+    fun delay(a: Lyrics, b: Lyrics): Long? {
+        val gaps = mutableListOf<Long>()
+        var at = 0
+        for (line in a.lines) {
+            val key = plain(line.text)
+            if (key.length < 4) continue
+            for (j in at until minOf(at + 6, b.lines.size)) if (plain(b.lines[j].text) == key) {
+                gaps += b.lines[j].start - line.start
+                at = j + 1
+                break
+            }
+        }
+        if (gaps.size < 5) return null
+        gaps.sort()
+        val mid = gaps[gaps.size / 2]
+        // the distance must be steady along the song, otherwise these are different recordings
+        val steady = gaps.count { kotlin.math.abs(it - mid) < 350 }
+        return if (steady * 4 >= gaps.size * 3) mid else null
+    }
+
+    private fun LyricLine.moved(ms: Long): LyricLine = copy(
+        start = (start + ms).coerceAtLeast(0), end = (end + ms).coerceAtLeast(0),
+        words = words.map { it.copy(start = it.start + ms, end = it.end + ms) }, backing = backing?.moved(ms))
+
+    /** Moves the chosen lyrics to where most sources agree. Needs two others that say the same. */
+    fun settle(chosen: Lyrics, found: List<Lyrics>): Lyrics {
+        val others = found.filter { it !== chosen }.mapNotNull { delay(chosen, it) }.sorted()
+        for (d in others) {
+            val near = others.filter { kotlin.math.abs(it - d) <= 150 }
+            if (near.size >= 2 && near.size * 2 > others.size) {
+                val shift = near[near.size / 2]
+                return if (kotlin.math.abs(shift) < 120) chosen
+                else chosen.copy(lines = chosen.lines.map { it.moved(shift) }, shiftMs = shift)
+            }
+        }
+        return chosen
     }
 
     const val RANK_EXACT_LINES = 50

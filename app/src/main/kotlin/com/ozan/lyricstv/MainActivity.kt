@@ -96,13 +96,35 @@ class MainActivity : Activity() {
     override fun onBackPressed() { moveTaskToBack(true) }
 
     private fun nudge(ms: Int) {
-        if (service?.track?.lyrics == null) return
-        setOffset((stage.offsetMs.toInt() + ms).coerceIn(-3000, 3000))
+        val t = service?.track ?: return
+        if (t.lyrics == null) return
+        setSong(t, (t.offsetMs + ms).coerceIn(-5000, 5000))
     }
 
-    private fun setOffset(v: Int) {
-        stage.offsetMs = v.toLong()
-        prefs.edit().putInt(Settings.OFFSET, v).apply()
+    /** The arrows correct the current song only, and it is remembered for next time. */
+    private fun setSong(t: Track, v: Int) {
+        t.offsetMs = v
+        prefs.edit().apply { if (v == 0) remove(t.key) else putInt(t.key, v) }.apply()
+        tell(v)
+    }
+
+    private fun forAll() {
+        val t = service?.track ?: return
+        val all = (stage.offsetMs.toInt() + t.offsetMs).coerceIn(-3000, 3000)
+        stage.offsetMs = all.toLong()
+        prefs.edit().putInt(Settings.OFFSET, all).apply()
+        setSong(t, 0)
+        tell(all)
+    }
+
+    private fun resetAll() {
+        stage.offsetMs = 0
+        prefs.edit().putInt(Settings.OFFSET, 0).apply()
+        service?.track?.let { setSong(it, 0) }
+        tell(0)
+    }
+
+    private fun tell(v: Int) {
         val sec = "%.2f".format(java.util.Locale.US, kotlin.math.abs(v) / 1000f)
         stage.toast(when {
             v == 0 -> getString(R.string.sync_zero)
@@ -117,15 +139,17 @@ class MainActivity : Activity() {
             getString(R.string.set_name, Settings.name(prefs)),
             getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
             getString(R.string.set_overlay),
+            getString(R.string.set_sync_all),
             getString(R.string.set_sync_reset),
-            getString(R.string.set_source, service?.track?.lyrics?.source ?: "—"),
+            getString(R.string.set_source, service?.track?.lyrics?.let { it.source + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
         )
         AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
             when (i) {
                 0 -> rename()
                 1 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
                 2 -> overlay()
-                3 -> setOffset(0)
+                3 -> forAll()
+                4 -> resetAll()
             }
         }.show()
     }

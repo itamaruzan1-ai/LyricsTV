@@ -46,6 +46,9 @@ class Track(val title: String, val artist: String, val album: String, val metaDu
     @Volatile var lyrics: Lyrics? = null
     /** true once every source has answered */
     @Volatile var searched = false
+    /** the listener's own correction for this song */
+    @Volatile var offsetMs = 0
+    val key get() = "song:$title|$artist"
     var artJob: Job? = null
     var lyricsJob: Job? = null
     fun same(o: Track?) = o != null && title == o.title && artist == o.artist && album == o.album
@@ -337,6 +340,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         next?.let { it.lyricsJob?.cancel(); it.artJob?.cancel() }
         next = t
         nextAt = now
+        t.offsetMs = Settings.of(this).getInt(t.key, 0)
         // cover and song details come together; the cover may be first
         lastArt?.takeIf { now - artAt < 300 }?.let { setArt(t, it) }
         t.lyricsJob = scope.launch {

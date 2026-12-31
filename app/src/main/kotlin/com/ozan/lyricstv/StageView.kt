@@ -193,8 +193,8 @@ class StageView(ctx: Context) : View(ctx) {
         pauseShow = near(pauseShow, if (paused) 1f else 0f, 7f, dt)
 
         val pos = (s?.clock?.positionMs(now) ?: 0L) + offsetMs
-        leaving?.let { drawSong(c, it, pos, dt, true) }
-        scene?.let { drawSong(c, it, pos, dt, false) }
+        leaving?.let { drawSong(c, it, pos + it.track.offsetMs, dt, true) }
+        scene?.let { drawSong(c, it, pos + it.track.offsetMs, dt, false) }
         if (idle > 0.002f) drawIdle(c, idle)
         drawToast(c, now, dt)
 
