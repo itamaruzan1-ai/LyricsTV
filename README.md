@@ -7,7 +7,7 @@
 - שלט: אישור = נגן/השהה, ימינה/שמאלה = שיר הבא/הקודם, למעלה/למטה = תזמון המילים, לחיצה ארוכה על אישור = הגדרות
 
 ## ציורים
-קובצי PNG ב-`app/src/main/res/drawable-nodpi/`: `note_solo`, `note_1`, `note_2`, `note_3`, `waiting`, `no_lyrics`, `vinyl`, `pause`, `sync`, `logo_wide`. קובץ חסר מוחלף בציור פשוט.
+קובצי PNG ב-`app/src/main/res/drawable-nodpi/`: `waiting`, `no_lyrics`, `vinyl`, `pause`, `sync`, `logo_wide`. הקבצים אינם חובה: בלעדיהם המסך נקי ובלי ציורים.
 
 ## רישיון
 GPL-3.0. קליטת ה-AirPlay מבוססת על [jqssun/android-airplay-server](https://github.com/jqssun/android-airplay-server) ועל [UxPlay](https://github.com/FDH2/UxPlay), עם שינויים (מדידת הצליל הנשמע ועוצמתו).

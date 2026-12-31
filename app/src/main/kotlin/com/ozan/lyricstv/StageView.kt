@@ -56,8 +56,6 @@ class StageView(ctx: Context) : View(ctx) {
     }
 
     // The illustrator's pictures. A missing file is replaced by a simple drawing.
-    private val artNote by lazy { asset("note_solo") }
-    private val artSmall by lazy { listOf(asset("note_1"), asset("note_2"), asset("note_3")) }
     private val artWaiting by lazy { asset("waiting") }
     private val artLogo by lazy { asset("logo_wide") }
     private val artNoLyrics by lazy { asset("no_lyrics") }
@@ -140,11 +138,11 @@ class StageView(ctx: Context) : View(ctx) {
         var heard = 0L
         val gap = h * 0.036f
         for (line in lyrics.lines) {
-            if (line.start - heard >= 5000) out += Item(heard, line.start, null, null, emptyList(), null, emptyList(), false, h * 0.23f)
             val main = layout(line.text, lyricPaint, line.second)
+            val right = (main.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT) != line.second
+            if (line.start - heard >= 5000) out += Item(heard, line.start, null, null, emptyList(), null, emptyList(), right, h * 0.095f)
             val back = line.backing?.let { layout(it.text, backPaint, line.second) }
             val size = main.height + gap + (back?.let { it.height + gap * 0.3f } ?: 0f)
-            val right = (main.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT) != line.second
             out += Item(line.start, line.end, line, main, spots(line, main), back,
                 if (back != null) spots(line.backing!!, back) else emptyList(), right, size)
             heard = maxOf(heard, line.end)
@@ -397,7 +395,7 @@ class StageView(ctx: Context) : View(ctx) {
             val alpha = a * intro * edge
             if (alpha <= 0.004f) continue
             if (it.line == null) {
-                if (it.open > 0.02f) drawSolo(c, it, x + w * 0.23f, y + it.size * it.open * 0.45f, pos, alpha * it.open)
+                if (it.open > 0.02f) drawSolo(c, it, if (it.rtl) x + (w * 0.46f).toInt() else x, y + it.size * it.open * 0.4f, pos, alpha * it.open)
                 continue
             }
             val main = it.main ?: continue
@@ -475,54 +473,26 @@ class StageView(ctx: Context) : View(ctx) {
 
     // ---------- instrumental part ----------
 
-    private fun drawSolo(c: Canvas, it: Item, cx: Float, cy: Float, pos: Long, a: Float) {
-        val beat = service?.beat ?: 0f
-        val left = it.end - pos
-        // leans back and jumps out just before the singing starts
-        val leave = ((900 - left) / 550f).coerceIn(0f, 1f)
-        val size = h * 0.115f * (0.75f + 0.25f * it.open) * (1f + 0.14f * beat - 0.12f * sin(leave * PI.toFloat()))
+    /**
+     * Three quiet dots in the place of a line. They light up one after the other over the
+     * length of the solo, breathe slowly, and swell once just before the singing returns.
+     */
+    private fun drawSolo(c: Canvas, it: Item, edge: Float, cy: Float, pos: Long, a: Float) {
+        val left = (it.end - 350 - pos) / 1000f
+        val finale = ease(1 - left / 0.9f)
+        val swell = 1f + 0.05f * sin(time * 1.9f) + 0.22f * sin(finale * PI.toFloat())
+        val fade = a * (1 - ease((finale - 0.55f) / 0.45f))
+        val r = h * 0.0105f
+        val step = h * 0.042f
+        val side = if (it.rtl) -1 else 1
+        val cx = edge + side * (r + step)
+        val done = ((pos - it.start).toFloat() / (it.end - 1250 - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) * 3
         for (i in 0..2) {
-            val f = (time / 2.8f + i / 3f) % 1f
-            val fade = sin(f * PI.toFloat()) * a * (0.35f + 0.5f * beat) * (1 - leave)
-            val nx = cx + (i - 1) * h * 0.095f + sin(time * 1.3f + i * 2) * h * 0.02f
-            val ny = cy + h * 0.05f - f * h * 0.13f
-            val turn = sin(time * 1.7f + i) * 16
-            val img = artSmall[i]
-            if (img != null) drawArt(c, img, nx, ny, h * 0.045f, turn, fade) else drawNote(c, nx, ny, h * 0.036f, turn, fade)
-        }
-        val jump = -beat * h * 0.022f - leave * leave * h * 0.05f
-        val turn = sin(time * 2.1f) * 6
-        val img = artNote
-        if (img != null) drawArt(c, img, cx, cy + jump, size, turn, a) else drawNote(c, cx, cy + jump, size, turn, a)
-        // three dots fill up until the singing comes back
-        val done = ((pos - it.start).toFloat() / (it.end - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) * 3
-        for (i in 0..2) {
-            val on = (done - i).coerceIn(0f, 1f)
-            fill.alpha = (255 * a * (0.22f + 0.78f * on)).toInt()
-            c.drawCircle(cx + (i - 1) * h * 0.026f, cy + h * 0.088f, h * (0.0052f + 0.0018f * on), fill)
+            val on = ease(done - i)
+            fill.alpha = (255 * fade * (0.26f + 0.74f * on)).toInt().coerceIn(0, 255)
+            c.drawCircle(cx + side * (i - 1) * step * swell, cy, r * (0.92f + 0.08f * on) * swell, fill)
         }
         fill.alpha = 255
-    }
-
-    private val notePath = Path().apply {
-        addOval(-0.42f, 0.18f, 0.08f, 0.5f, Path.Direction.CW)
-        addRect(-0.01f, -0.5f, 0.08f, 0.34f, Path.Direction.CW)
-        moveTo(0.08f, -0.5f)
-        cubicTo(0.12f, -0.28f, 0.44f, -0.26f, 0.32f, 0.08f)
-        cubicTo(0.33f, -0.1f, 0.2f, -0.16f, 0.08f, -0.18f)
-        close()
-    }
-
-    private fun drawNote(c: Canvas, x: Float, y: Float, size: Float, turn: Float, a: Float) {
-        if (a <= 0.003f) return
-        c.save()
-        c.translate(x, y)
-        c.rotate(turn)
-        c.scale(size, size)
-        fill.alpha = (255 * a).toInt().coerceIn(0, 255)
-        c.drawPath(notePath, fill)
-        fill.alpha = 255
-        c.restore()
     }
 
     private fun drawArt(c: Canvas, b: Bitmap, x: Float, y: Float, size: Float, turn: Float, a: Float) {
@@ -549,11 +519,15 @@ class StageView(ctx: Context) : View(ctx) {
             c.drawCircle(x, y, r * (0.5f + i * 0.085f), fill)
         }
         fill.style = Paint.Style.FILL
-        fill.color = 0xFFFF5C39.toInt()
+        fill.color = 0xFF3A3A46.toInt()
         fill.alpha = (255 * a).toInt()
         c.drawCircle(x, y, r * 0.36f, fill)
         fill.color = Color.WHITE
-        drawNote(c, x, y, r * 0.36f, time * 40f % 360, a)
+        fill.color = 0xFF16161C.toInt()
+        fill.alpha = (255 * a).toInt()
+        c.drawCircle(x, y, r * 0.03f, fill)
+        fill.color = Color.WHITE
+        fill.alpha = 255
     }
 
     // ---------- waiting screen and messages ----------
@@ -563,12 +537,22 @@ class StageView(ctx: Context) : View(ctx) {
         val cy = h * 0.4f + sin(time * 0.9f) * h * 0.012f - (1 - e) * h * 0.06f
         val art = artWaiting
         if (art != null) drawArt(c, art, w / 2, cy, h * 0.42f, 0f, e) else {
-            for (i in 0..4) {
-                val f = (time / 5f + i / 5f) % 1f
-                drawNote(c, w / 2 + (i - 2) * h * 0.12f + sin(time + i) * h * 0.02f, cy + h * 0.16f - f * h * 0.34f,
-                    h * (0.05f + 0.012f * (i % 3)), sin(time * 1.4f + i) * 14, sin(f * PI.toFloat()) * 0.35f * e)
+            val lengths = floatArrayOf(0.2f, 0.29f, 0.16f)
+            val at = time / 2.4f % 3.6f
+            for (i in 0..2) {
+                val half = w * lengths[i] / 2
+                val y = cy + (i - 1) * h * 0.062f
+                val t = h * 0.0095f
+                val f = ease(at - i)
+                val gone = ease((at - 3f) / 0.6f)
+                fill.alpha = (46 * e).toInt()
+                c.drawRoundRect(w / 2 - half, y - t, w / 2 + half, y + t, t, t, fill)
+                if (f > 0.02f) {
+                    fill.alpha = (235 * e * (1 - gone)).toInt()
+                    c.drawRoundRect(w / 2 + half - 2 * half * f, y - t, w / 2 + half, y + t, t, t, fill)
+                }
             }
-            drawNote(c, w / 2, cy, h * 0.2f, sin(time * 1.2f) * 5, e)
+            fill.alpha = 255
         }
         val logo = artLogo
         if (logo != null) drawArt(c, logo, w / 2, h * 0.68f, h * 0.3f, 0f, e)
