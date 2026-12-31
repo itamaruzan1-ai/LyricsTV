@@ -24,7 +24,7 @@ jobs:
         run: |
           mkdir -p shots
           chmod +x gradlew
-          if ./gradlew testReleaseUnitTest assembleRelease --stacktrace > shots/build.txt 2>&1; then
+          if ./gradlew testDebugUnitTest assembleRelease --stacktrace > shots/build.txt 2>&1; then
             cp app/build/outputs/apk/release/app-release.apk LyricsTV.apk
           else
             grep -E "^e: |error:|went wrong|FAILED|Could not|undefined" -A4 shots/build.txt | head -120 | tee shots/errors.txt
