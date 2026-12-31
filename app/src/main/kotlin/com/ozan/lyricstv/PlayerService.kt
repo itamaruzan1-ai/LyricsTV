@@ -418,8 +418,9 @@ class BootReceiver : BroadcastReceiver() {
 
 object Settings {
     const val AUTO_OPEN = "auto_open"
-    const val OFFSET = "offset_ms"
+    const val OFFSET_WORD = "offset_word"
+    const val OFFSET_LINE = "offset_line"
     const val NAME = "name"
     fun of(ctx: Context): android.content.SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "LyricsTV"
+    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "מנגינה"
 }

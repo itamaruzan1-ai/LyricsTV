@@ -39,7 +39,8 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        stage.offsetMs = prefs.getInt(Settings.OFFSET, 0).toLong()
+        stage.offsetWord = prefs.getInt(Settings.OFFSET_WORD, 0).toLong()
+        stage.offsetLine = prefs.getInt(Settings.OFFSET_LINE, 0).toLong()
         stage.deviceName = Settings.name(prefs)
         setContentView(stage)
         if (intent.getBooleanExtra("demo", false)) {
@@ -110,16 +111,18 @@ class MainActivity : Activity() {
 
     private fun forAll() {
         val t = service?.track ?: return
-        val all = (stage.offsetMs.toInt() + t.offsetMs).coerceIn(-3000, 3000)
-        stage.offsetMs = all.toLong()
-        prefs.edit().putInt(Settings.OFFSET, all).apply()
+        val words = t.lyrics?.wordSync ?: return
+        val all = ((if (words) stage.offsetWord else stage.offsetLine).toInt() + t.offsetMs).coerceIn(-3000, 3000)
+        if (words) stage.offsetWord = all.toLong() else stage.offsetLine = all.toLong()
+        prefs.edit().putInt(if (words) Settings.OFFSET_WORD else Settings.OFFSET_LINE, all).apply()
         setSong(t, 0)
         tell(all)
     }
 
     private fun resetAll() {
-        stage.offsetMs = 0
-        prefs.edit().putInt(Settings.OFFSET, 0).apply()
+        stage.offsetWord = 0
+        stage.offsetLine = 0
+        prefs.edit().remove(Settings.OFFSET_WORD).remove(Settings.OFFSET_LINE).apply()
         service?.track?.let { setSong(it, 0) }
         tell(0)
     }
@@ -141,7 +144,7 @@ class MainActivity : Activity() {
             getString(R.string.set_overlay),
             getString(R.string.set_sync_all),
             getString(R.string.set_sync_reset),
-            getString(R.string.set_source, service?.track?.lyrics?.let { it.source + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
+            getString(R.string.set_source, service?.track?.lyrics?.let { it.source + getString(if (it.wordSync) R.string.by_word else R.string.by_line) + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
         )
         AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
             when (i) {

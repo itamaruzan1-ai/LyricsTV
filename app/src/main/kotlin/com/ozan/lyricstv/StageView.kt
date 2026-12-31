@@ -27,8 +27,10 @@ import kotlin.math.sin
 /** The whole screen: moving cover colours, the cover, and the lyrics. Drawn once per frame. */
 class StageView(ctx: Context) : View(ctx) {
     var service: Source? = null
-    var offsetMs = 0L
-    var deviceName = "LyricsTV"
+    /** general corrections: word-timed and line-timed lyrics are made differently */
+    var offsetWord = 0L
+    var offsetLine = 0L
+    var deviceName = "מנגינה"
 
     private var w = 1f
     private var h = 1f
@@ -168,7 +170,9 @@ class StageView(ctx: Context) : View(ctx) {
         val track = s?.track
         if (track !== scene?.track) {
             scene?.let { leaving = it }
-            scene = track?.let { Scene(it) }
+            // the new song takes over from where the old one stood, so nothing jumps
+            val split = scene?.split ?: 0f
+            scene = track?.let { Scene(it) }?.also { it.split = split }
         }
 
         c.drawColor(Color.BLACK)
@@ -190,14 +194,17 @@ class StageView(ctx: Context) : View(ctx) {
         val paused = scene != null && !playing && (scene?.age ?: 0f) > 1.5f
         pauseShow = near(pauseShow, if (paused) 1f else 0f, 7f, dt)
 
-        val pos = (s?.clock?.positionMs(now) ?: 0L) + offsetMs
-        leaving?.let { drawSong(c, it, pos + it.track.offsetMs, dt, true) }
-        scene?.let { drawSong(c, it, pos + it.track.offsetMs, dt, false) }
+        drawCover(c, dt)
+        val pos = (s?.clock?.positionMs(now) ?: 0L) 
+        leaving?.let { drawSong(c, it, pos + shift(it), dt, true) }
+        scene?.let { drawSong(c, it, pos + shift(it), dt, false) }
         if (idle > 0.002f) drawIdle(c, idle)
         drawToast(c, now, dt)
 
         if (scene == null && leaving == null && idle >= 1f && noteShow == 0f) postInvalidateDelayed(33) else postInvalidateOnAnimation()
     }
+
+    private fun shift(s: Scene) = s.track.offsetMs + if (s.built?.wordSync == true) offsetWord else offsetLine
 
     private fun advance(s: Scene, dt: Float) {
         s.age += dt
@@ -218,7 +225,8 @@ class StageView(ctx: Context) : View(ctx) {
             if (!upgrade) s.lyricsShow = 0f
         }
         s.lyricsShow = near(s.lyricsShow, if (s.items.isEmpty()) 0f else 1f, 2.6f, dt)
-        s.split = near(s.split, if (s.items.isEmpty()) 0f else 1f, 3.4f, dt)
+        val waiting = s.items.isEmpty() && !s.track.searched && s.age < 2.5f
+        if (!waiting) s.split = near(s.split, if (s.items.isEmpty()) 0f else 1f, 3.4f, dt)
         if (s.track.searched && s.items.isEmpty()) s.searchedAge += dt
     }
 
@@ -271,7 +279,6 @@ class StageView(ctx: Context) : View(ctx) {
         val split = ease(s.split)
         val cx = w * (0.5f - 0.265f * split)
         val lift = if (out) -(1 - a) * h * 0.05f else (1 - a) * h * 0.06f
-        drawCover(c, s, cx, h * 0.385f + lift, a, out)
         drawTitles(c, s, cx, lift, a, out)
         if (s.items.isNotEmpty()) drawLyrics(c, s, pos, dt, a, out)
         else if (s.searchedAge > 0.4f && !out) {
@@ -283,27 +290,85 @@ class StageView(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun drawCover(c: Canvas, s: Scene, cx: Float, cy: Float, a: Float, out: Boolean) {
-        val beat = if (out) 0f else (service?.beat ?: 0f)
-        val size = h * 0.5f * playScale * (if (out) 0.9f + 0.1f * a else 0.82f + 0.18f * a) * (1f + beat * 0.006f)
-        val cover = s.cover
-        if (cover == null) {
-            if (s.age < 0.7f) return
-            val k = a * ease((s.age - 0.7f) * 2)
+    private var coverNow: Cover? = null
+    private var coverWas: Cover? = null
+    private var coverOf: Track? = null
+    private var melt = 1f
+    private var meltWarp = false
+    private var coverShow = 0f
+    private var vinylShow = 0f
+    private var coverX = 0f
+    private val mesh = FloatArray((MESH + 1) * (MESH + 1) * 2)
+
+    /**
+     * One cover on one spot. When the song changes the picture itself turns into the next one:
+     * it goes soft and flows like liquid, the colours cross over, and the new one sharpens.
+     */
+    private fun drawCover(c: Canvas, dt: Float) {
+        val s = scene
+        val cover = s?.cover
+        if (s != null) coverX = w * (0.5f - 0.265f * ease(s.split))
+        if (cover != null && cover !== coverNow) {
+            coverWas = coverNow.takeIf { coverShow > 0.05f }
+            meltWarp = coverWas != null && coverOf !== s.track
+            coverNow = cover
+            coverOf = s.track
+            melt = 0f
+        }
+        melt = (melt + dt / if (meltWarp) 1.5f else 0.45f).coerceAtMost(1f)
+        if (melt == 1f) coverWas = null
+        // a song without a cover: the old one leaves after a moment and a record comes in
+        val none = s != null && cover == null && s.age > 1.2f
+        coverShow = near(coverShow, if (s == null || none) 0f else if (coverNow != null) 1f else 0f, 4.5f, dt)
+        vinylShow = near(vinylShow, if (none) 1f else 0f, 4f, dt)
+        if (coverShow == 0f) coverNow = null
+
+        val cy = h * 0.385f
+        val beat = service?.beat ?: 0f
+        if (vinylShow > 0.003f) {
+            val size = h * 0.5f * playScale * (0.86f + 0.14f * vinylShow)
             val v = artVinyl
-            if (v != null) drawArt(c, v, cx, cy, size, time * 40f, k) else drawVinyl(c, cx, cy, size / 2, k)
-            return
+            if (v != null) drawArt(c, v, coverX, cy, size, time * 40f, ease(vinylShow)) else drawVinyl(c, coverX, cy, size / 2, ease(vinylShow))
         }
-        rect.set(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)
+        val now = coverNow ?: return
+        val was = coverWas
+        val a = ease(coverShow)
+        val bump = if (meltWarp) sin(melt * PI.toFloat()) else 0f
+        val size = h * 0.5f * playScale * (0.86f + 0.14f * a) * (1f + beat * 0.006f + 0.045f * bump)
+        rect.set(coverX - size / 2, cy - size / 2, coverX + size / 2, cy + size / 2)
         shadow(c, rect, a)
-        s.oldCover?.let {
-            picture.alpha = (255 * a).toInt()
-            c.drawBitmap(it.picture, null, rect, picture)
+        if (was == null) {
+            paint(c, now.picture, a * if (meltWarp || melt == 1f) 1f else ease(melt), 0f)
+        } else if (!meltWarp) {
+            paint(c, was.picture, a, 0f)
+            paint(c, now.picture, a * ease(melt), 0f)
+        } else {
+            // sharp old, soft old, soft new, sharp new - each fades in over the one before
+            val flow = bump * bump * size * 0.055f
+            if (melt < 0.36f) paint(c, was.picture, a, flow)
+            if (melt < 0.72f) paint(c, was.soft, a * ease(melt / 0.34f), flow)
+            paint(c, now.soft, a * ease((melt - 0.28f) / 0.4f), flow)
+            paint(c, now.picture, a * ease((melt - 0.64f) / 0.36f), flow)
         }
-        picture.alpha = (255 * a * s.coverMix).toInt()
-        c.drawBitmap(cover.picture, null, rect, picture)
+        if (pauseShow > 0.01f) artPause?.let { drawArt(c, it, coverX, cy, h * 0.16f * (0.7f + 0.3f * pauseShow), 0f, pauseShow * a) }
+    }
+
+    /** Draws into [rect]; [flow] bends the inside like water while the outline stays put. */
+    private fun paint(c: Canvas, b: Bitmap, a: Float, flow: Float) {
+        if (a <= 0.003f) return
+        picture.alpha = (255 * a).toInt().coerceIn(0, 255)
+        if (flow < 0.5f) c.drawBitmap(b, null, rect, picture) else {
+            var i = 0
+            for (y in 0..MESH) for (x in 0..MESH) {
+                val u = x / MESH.toFloat()
+                val v = y / MESH.toFloat()
+                val hold = sin(u * PI.toFloat()) * sin(v * PI.toFloat())
+                mesh[i++] = rect.left + u * rect.width() + flow * hold * sin(v * 7f + time * 3.1f)
+                mesh[i++] = rect.top + v * rect.height() + flow * hold * sin(u * 6f - time * 2.6f + 1f)
+            }
+            c.drawBitmapMesh(b, MESH, MESH, mesh, 0, null, 0, picture)
+        }
         picture.alpha = 255
-        if (!out && pauseShow > 0.01f) artPause?.let { drawArt(c, it, cx, cy, h * 0.16f * (0.7f + 0.3f * pauseShow), 0f, pauseShow * a) }
     }
 
     private val shadowPicture: Bitmap by lazy {
@@ -578,4 +643,6 @@ class StageView(ctx: Context) : View(ctx) {
         label(c, t, w / 2, y + h * 0.01f, h * 0.028f, noteShow, true)
         img?.let { drawArt(c, it, w / 2 + half + h * 0.01f, y, h * 0.05f, 0f, noteShow) }
     }
+
+    private companion object { const val MESH = 14 }
 }

@@ -13,7 +13,7 @@ import java.util.Locale
 import org.json.JSONObject
 
 /** A cover ready for drawing: rounded picture plus a tiny blurred copy for the background. */
-class Cover(val picture: Bitmap, val blur: Bitmap)
+class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap)
 
 object Artwork {
     fun decode(data: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(data, 0, data.size)
@@ -27,7 +27,18 @@ object Artwork {
         val round = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
         Canvas(round).drawRoundRect(full, size * 0.035f, size * 0.035f, p)
-        return Cover(round, blur(square))
+        // an out-of-focus copy with the same rounded shape, for melting one cover into another
+        val n = 100
+        val small = Bitmap.createScaledBitmap(square, n, n, true)
+        val px = IntArray(n * n)
+        small.getPixels(px, 0, n, 0, 0, n, n)
+        repeat(3) { boxBlur(px, n, 4) }
+        val hazy = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        val big = Bitmap.createScaledBitmap(hazy, size / 2, size / 2, true)
+        val soft = Bitmap.createBitmap(size / 2, size / 2, Bitmap.Config.ARGB_8888)
+        p.shader = BitmapShader(big, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        Canvas(soft).drawRoundRect(0f, 0f, size / 2f, size / 2f, size * 0.0175f, size * 0.0175f, p)
+        return Cover(round, blur(square), soft)
     }
 
     private fun blur(src: Bitmap): Bitmap {

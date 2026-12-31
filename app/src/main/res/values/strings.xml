@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LyricsTV</string>
+    <string name="app_name">מנגינה</string>
     <string name="waiting">מחכה למוזיקה מהאייפון</string>
     <string name="how_to">בחרו ב-AirPlay באייפון את</string>
     <string name="no_lyrics">אין מילים לשיר הזה</string>
@@ -9,7 +9,9 @@
     <string name="set_auto_on">פתיחה אוטומטית כשמתחילה מוזיקה: פועל</string>
     <string name="set_auto_off">פתיחה אוטומטית כשמתחילה מוזיקה: כבוי</string>
     <string name="set_overlay">הרשאה לפתיחה אוטומטית</string>
-    <string name="set_sync_all">להחיל את התזמון של השיר הזה על כל השירים</string>
+    <string name="set_sync_all">להחיל את התזמון על כל השירים מהסוג הזה</string>
+    <string name="by_word">, מילה במילה</string>
+    <string name="by_line">, שורה שורה</string>
     <string name="set_sync_reset">איפוס תזמון המילים</string>
     <string name="set_source">מקור המילים: %1$s</string>
     <string name="rename">שם ב-AirPlay</string>
