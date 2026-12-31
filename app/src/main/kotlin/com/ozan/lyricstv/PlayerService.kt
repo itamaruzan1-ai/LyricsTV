@@ -111,7 +111,11 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, notification())
-        startServer()
+        try {
+            startServer()
+        } catch (e: LinkageError) {
+            fail("native code missing: $e")
+        }
         return START_STICKY
     }
 

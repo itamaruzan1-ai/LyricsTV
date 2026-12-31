@@ -140,7 +140,7 @@ class StageView(ctx: Context) : View(ctx) {
         var heard = 0L
         val gap = h * 0.036f
         for (line in lyrics.lines) {
-            if (line.start - heard >= 5000) out += Item(heard, line.start, null, null, emptyList(), null, emptyList(), false, h * 0.2f)
+            if (line.start - heard >= 5000) out += Item(heard, line.start, null, null, emptyList(), null, emptyList(), false, h * 0.23f)
             val main = layout(line.text, lyricPaint, line.second)
             val back = line.backing?.let { layout(it.text, backPaint, line.second) }
             val size = main.height + gap + (back?.let { it.height + gap * 0.3f } ?: 0f)
@@ -260,7 +260,7 @@ class StageView(ctx: Context) : View(ctx) {
             c.drawBitmap(b, matrix, picture)
         }
         layer(time * 3.2f, 1.75f, 0f, 0f, alpha)
-        layer(140 - time * 4.6f, 1.25f, w * 0.24f * sin(time * 0.11f), h * 0.2f * sin(time * 0.17f), alpha * 0.45f)
+        layer(140 - time * 4.6f, 1.9f, w * 0.24f * sin(time * 0.11f), h * 0.2f * sin(time * 0.17f), alpha * 0.45f)
         picture.alpha = 255
     }
 
