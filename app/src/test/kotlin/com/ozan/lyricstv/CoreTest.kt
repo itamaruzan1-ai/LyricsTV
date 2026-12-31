@@ -1,0 +1,114 @@
+package com.ozan.lyricstv
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class CoreTest {
+    private val wrap = 1L shl 32
+
+    /** Plays [ms] of sound with jittery measurements; returns the largest position error. */
+    private fun play(c: PlayClock, from: Long, songStart: Long, t0: Long, ms: Int): Double {
+        var worst = 0.0
+        for (t in 0..ms step 16) {
+            val jitter = listOf(0, 180, -120, 60, -200)[(t / 16) % 5]
+            c.tick((from + (t * 44.1).toLong() + jitter + wrap) % wrap, t0 + t)
+            val real = PlayClock.diff((from + (t * 44.1).toLong()) % wrap, songStart) / 44.1
+            if (t > 300) worst = maxOf(worst, abs(c.positionMs(t0 + t) - real))
+        }
+        return worst
+    }
+
+    @Test fun followsTheSoundAcrossCounterWrap() {
+        val c = PlayClock()
+        val start = wrap - 44_100
+        c.onProgress(start, start, (start + 44_100 * 200) % wrap, 1000)
+        assertTrue(play(c, start, start, 1000, 5000) < 12)
+        assertEquals(200_000L, c.durationMs)
+    }
+
+    @Test fun pauseFreezes() {
+        val c = PlayClock()
+        c.onProgress(1000, 1000, 1000 + 44_100 * 100, 1000)
+        play(c, 1000, 1000, 1000, 3000)
+        for (t in 0..2000 step 16) c.tick(1000 + 44_100 * 3, 4000L + t)
+        val p = c.positionMs(6000)
+        c.tick(1000 + 44_100 * 3, 6016)
+        assertFalse(c.playing)
+        assertEquals(p, c.positionMs(9000))
+        assertEquals(3000.0, p.toDouble(), 5.0)
+    }
+
+    @Test fun nextSongWaitsForItsFirstNote() {
+        val c = PlayClock()
+        c.onProgress(0, 0, 44_100 * 10, 1000)
+        assertTrue(c.tick(0, 1000))
+        val next = 44_100L * 10
+        c.onProgress(next, next, next + 44_100 * 50, 1100)
+        assertFalse(c.tick(next - 44_100, 1200))
+        assertEquals(10_000L, c.durationMs)
+        assertTrue(c.tick(next + 10, 2200))
+        assertEquals(50_000L, c.durationMs)
+    }
+
+    @Test fun seekJumps() {
+        val c = PlayClock()
+        c.onProgress(500_000, 500_000, 500_000 + 44_100 * 200, 1000)
+        play(c, 500_000, 500_000, 1000, 2000)
+        val now = 500_000 + 88_200L
+        c.onProgress(now - 44_100 * 90, now, now + 44_100 * 110, 3010)
+        assertTrue(c.tick(now, 3016))
+        assertEquals(90_000.0, c.positionMs(3016).toDouble(), 3.0)
+    }
+
+    @Test fun lrcLinesAndGaps() {
+        val l = LyricsParser.lrc("[ti:x]\n[00:10.50]שלום עולם\n[00:14.00]\n[00:25.00]second  line\n")
+        assertEquals(2, l.size)
+        assertEquals(10_500L, l[0].start)
+        assertEquals(14_000L, l[0].end)
+        assertEquals("second line", l[1].text)
+    }
+
+    @Test fun enhancedLrcWords() {
+        val l = LyricsParser.lrc("[00:01.00]<00:01.00>Hel<00:01.20>lo <00:01.60>you<00:02.00>\n[00:05.00]x")
+        assertEquals("Hello you", l[0].text)
+        assertEquals(listOf("Hel", "lo", "you"), l[0].words.map { l[0].text.substring(it.from, it.to) })
+        assertEquals(2000L, l[0].words[2].end)
+    }
+
+    @Test fun ttmlWordsBackingAndDuet() {
+        val x = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+          <p begin="9.5" end="12.0" ttm:agent="v1"><span begin="9.5" end="9.9">One</span> <span begin="9.9" end="10.2">mo</span><span begin="10.2" end="10.9">re</span><span ttm:role="x-bg"><span begin="11.0" end="11.4">(oh</span> <span begin="11.4" end="11.9">yeah)</span></span></p>
+          <p begin="1:02.250" end="1:04.0" ttm:agent="v2">Plain line</p></div></body></tt>"""
+        val l = LyricsParser.ttml(x)
+        assertEquals("One more", l[0].text)
+        assertEquals(listOf("One", "mo", "re"), l[0].words.map { l[0].text.substring(it.from, it.to) })
+        assertEquals("(oh yeah)", l[0].backing!!.text)
+        assertFalse(l[0].second)
+        assertEquals(62_250L, l[1].start)
+        assertTrue(l[1].second)
+        assertTrue(LyricsParser.ttml("<!DOCTYPE a><tt/>").isEmpty())
+    }
+
+    @Test fun syllablesAreFoundInsideTheFullLine() {
+        val l = LyricsParser.build(0, 900, listOf(Token(0, 300, "אני"), Token(300, 600, "פה")), "אני, פה!")
+        assertEquals("אני, פה!", l.text)
+        assertEquals("פה", l.text.substring(l.words[1].from, l.words[1].to))
+    }
+
+    @Test fun wrongSongIsRejected() {
+        fun lyr(rank: Int, vararg t: String) = Lyrics(t.mapIndexed { i, s -> LyricLine(i * 5000L + 1, i * 5000L + 4000, s) }, "", rank)
+        val exact = lyr(LyricsParser.RANK_EXACT_LINES, "red apple tree", "green river stone", "blue window")
+        val wrong = lyr(90, "yellow car", "fast street night", "lonely moon")
+        val right = lyr(80, "Red apple tree", "green river, stone", "blue window")
+        assertTrue(LyricsParser.best(listOf(exact, wrong)) === exact)
+        assertTrue(LyricsParser.best(listOf(wrong, right, exact)) === right)
+        assertNull(LyricsParser.best(emptyList()))
+        assertFalse(LyricsParser.plausible(exact.lines, "שיר אחד", "זמר טוב", 60_000))
+        assertFalse(LyricsParser.plausible(exact.lines, "a", "b", 3000))
+        assertTrue(LyricsParser.plausible(exact.lines, "a", "b", 60_000))
+    }
+}

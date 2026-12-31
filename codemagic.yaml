@@ -1,0 +1,15 @@
+# Backup for when GitHub Actions is unavailable. Connect the repo in Codemagic and start it.
+workflows:
+  apk:
+    name: LyricsTV APK
+    max_build_duration: 60
+    environment:
+      java: 21
+    scripts:
+      - git submodule update --init --recursive
+      - |
+        # keep above GitHub build numbers so that the APK installs as an update
+        export BUILD_NUMBER=$((PROJECT_BUILD_NUMBER + 1000))
+        chmod +x gradlew && ./gradlew assembleRelease
+    artifacts:
+      - app/build/outputs/apk/release/*.apk

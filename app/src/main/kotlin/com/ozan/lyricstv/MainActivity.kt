@@ -1,0 +1,155 @@
+package com.ozan.lyricstv
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.Bundle
+import android.os.IBinder
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.Toast
+
+class MainActivity : Activity() {
+    private lateinit var stage: StageView
+    private var service: PlayerService? = null
+    private var demo: Demo? = null
+    private val prefs by lazy { Settings.of(this) }
+
+    private val link = object : ServiceConnection {
+        override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
+            service = (b as? PlayerService.LocalBinder)?.service
+            stage.service = service
+        }
+        override fun onServiceDisconnected(n: ComponentName?) {
+            service = null
+            stage.service = null
+        }
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        stage = StageView(this)
+        @Suppress("DEPRECATION")
+        stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        stage.offsetMs = prefs.getInt(Settings.OFFSET, 0).toLong()
+        stage.deviceName = Settings.name(prefs)
+        setContentView(stage)
+        if (intent.getBooleanExtra("demo", false)) {
+            demo = Demo(stage)
+            return
+        }
+        PlayerService.start(this)
+        bindService(Intent(this, PlayerService::class.java), link, Context.BIND_AUTO_CREATE)
+    }
+
+    override fun onDestroy() {
+        if (demo == null) unbindService(link)
+        demo?.stop()
+        super.onDestroy()
+    }
+
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                e.startTracking()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> service?.togglePlay()
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT -> if (e.repeatCount == 0) service?.skip(true)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (e.repeatCount == 0) service?.skip(false)
+            KeyEvent.KEYCODE_DPAD_UP -> nudge(50)
+            KeyEvent.KEYCODE_DPAD_DOWN -> nudge(-50)
+            KeyEvent.KEYCODE_MENU -> settings()
+            else -> return super.onKeyDown(code, e)
+        }
+        return true
+    }
+
+    override fun onKeyLongPress(code: Int, e: KeyEvent): Boolean {
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            settings()
+            return true
+        }
+        return super.onKeyLongPress(code, e)
+    }
+
+    override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            if (e.isTracking && !e.isCanceled) {
+                if (service?.track == null) settings() else service?.togglePlay()
+            }
+            return true
+        }
+        return super.onKeyUp(code, e)
+    }
+
+    /** Music keeps playing when leaving the screen. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { moveTaskToBack(true) }
+
+    private fun nudge(ms: Int) {
+        if (service?.track?.lyrics == null) return
+        setOffset((stage.offsetMs.toInt() + ms).coerceIn(-3000, 3000))
+    }
+
+    private fun setOffset(v: Int) {
+        stage.offsetMs = v.toLong()
+        prefs.edit().putInt(Settings.OFFSET, v).apply()
+        val sec = "%.2f".format(java.util.Locale.US, kotlin.math.abs(v) / 1000f)
+        stage.toast(when {
+            v == 0 -> getString(R.string.sync_zero)
+            v > 0 -> getString(R.string.sync_early, sec)
+            else -> getString(R.string.sync_late, sec)
+        }, true)
+    }
+
+    private fun settings() {
+        val auto = prefs.getBoolean(Settings.AUTO_OPEN, true)
+        val rows = arrayOf(
+            getString(R.string.set_name, Settings.name(prefs)),
+            getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
+            getString(R.string.set_overlay),
+            getString(R.string.set_sync_reset),
+            getString(R.string.set_source, service?.track?.lyrics?.source ?: "—"),
+        )
+        AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
+            when (i) {
+                0 -> rename()
+                1 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
+                2 -> overlay()
+                3 -> setOffset(0)
+            }
+        }.show()
+    }
+
+    private fun rename() {
+        val box = EditText(this).apply { setText(Settings.name(prefs)); setSingleLine() }
+        AlertDialog.Builder(this).setTitle(R.string.rename).setView(box)
+            .setPositiveButton(R.string.save) { _, _ ->
+                prefs.edit().putString(Settings.NAME, box.text.toString().trim()).apply()
+                stage.deviceName = Settings.name(prefs)
+                service?.restart()
+            }.setNegativeButton(R.string.cancel, null).show()
+    }
+
+    /** Android asks for this permission before an app may open itself when music starts. */
+    private fun overlay() {
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, R.string.overlay_ok, Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.overlay_missing, Toast.LENGTH_LONG).show()
+        }
+    }
+}
