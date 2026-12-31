@@ -244,8 +244,9 @@ class StageView(ctx: Context) : View(ctx) {
     private fun backdrop(c: Canvas, s: Scene, alpha: Float) {
         val a = ease(alpha)
         val o = s.oldCover
-        if (o != null) drawBackdrop(c, o.blur, a)
-        s.cover?.let { drawBackdrop(c, it.blur, a * if (o != null) s.coverMix else ease(s.age * 1.5f)) }
+        // before the cover arrives, or without one, the app's own colours
+        drawBackdrop(c, o?.blur ?: idleBlur, if (o != null || s.cover == null || s.coverMix < 1f) a else 0f)
+        s.cover?.let { drawBackdrop(c, it.blur, a * s.coverMix) }
     }
 
     private fun drawBackdrop(c: Canvas, b: Bitmap, alpha: Float) {
