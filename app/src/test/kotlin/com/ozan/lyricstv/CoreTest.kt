@@ -107,6 +107,8 @@ class CoreTest {
         val fixed = LyricsParser.settle(early, listOf(early, at(1600, 50), at(1650, 44)))
         assertEquals(1650L, fixed.lines[0].start)
         assertEquals(1650L, fixed.lines[0].words[0].start)
+        val apple = at(1000, LyricsParser.RANK_APPLE)
+        assertTrue(LyricsParser.settle(apple, listOf(apple, at(1600, 50), at(1650, 44))) === apple)
         // one other opinion, or two that disagree, change nothing
         assertTrue(LyricsParser.settle(early, listOf(early, at(1600, 50))) === early)
         assertTrue(LyricsParser.settle(early, listOf(early, at(1600, 50), at(300, 44))) === early)

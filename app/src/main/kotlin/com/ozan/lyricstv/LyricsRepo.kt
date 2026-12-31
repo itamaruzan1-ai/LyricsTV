@@ -54,6 +54,7 @@ class LyricsRepo(cacheRoot: File) {
                 ask { lrclibExact(title, artist, album, sec) ?: lrclibExact(name, who, "", sec) }
                 ask { lrclibSearch(name, who, durationMs) }
                 ask { betterLyrics(name, artist, album, sec) }
+                ask { appleTimed(title, artist, album, durationMs) }
                 ask { lyricsPlus(name, artist, album, durationMs) }
                 ask { unison(name, who, sec) }
             }
@@ -96,9 +97,33 @@ class LyricsRepo(cacheRoot: File) {
         return ranked(lines, "Unison", 80, 42)
     }
 
-    private fun lyricsPlus(title: String, artist: String, album: String, durationMs: Long): Lyrics? {
+    /**
+     * Apple times its lyrics against one exact recording. So first find which recording is
+     * playing (same name, same album, same length), then ask for the timing made for it.
+     */
+    private fun appleTimed(title: String, artist: String, album: String, durationMs: Long): Lyrics? {
+        if (durationMs <= 0) return null
+        for (country in listOf("IL", "US")) {
+            val o = json(Net.url("https://itunes.apple.com/search", "term" to "${cleanTitle(title)} ${mainArtist(artist)}",
+                "entity" to "song", "limit" to "25", "country" to country)) ?: continue
+            val list = o.optJSONArray("results") ?: continue
+            val hit = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter {
+                LyricsParser.sameName(cleanTitle(it.str("trackName")), cleanTitle(title)) &&
+                    abs(it.optLong("trackTimeMillis") - durationMs) < 1500
+            }.minByOrNull {
+                abs(it.optLong("trackTimeMillis") - durationMs) + if (LyricsParser.sameName(it.str("collectionName"), album)) 0 else 1000
+            } ?: continue
+            lyricsPlus(hit.str("trackName"), hit.str("artistName"), hit.str("collectionName"), hit.optLong("trackTimeMillis"),
+                "apple", hit.optLong("trackId").toString())?.let { return it.copy(source = "Apple", rank = if (it.wordSync) RANK_APPLE else 55) }
+        }
+        return null
+    }
+
+    private fun lyricsPlus(title: String, artist: String, album: String, durationMs: Long,
+                           from: String = "", id: String = ""): Lyrics? {
         val o = json(Net.url("https://lyricsplus.binimum.org/v2/lyrics/get", "title" to title, "artist" to artist,
-            "album" to album, "duration" to if (durationMs > 0) "${durationMs / 1000.0}" else "")) ?: return null
+            "album" to album, "duration" to if (durationMs > 0) "${durationMs / 1000.0}" else "",
+            "source" to from, "platformId" to id)) ?: return null
         val rows = o.optJSONArray("lyrics") ?: return null
         var firstSinger: String? = null
         val lines = (0 until rows.length()).mapNotNull { i ->
@@ -173,6 +198,7 @@ class LyricsRepo(cacheRoot: File) {
     }
 
     companion object {
+        private const val RANK_APPLE = LyricsParser.RANK_APPLE
         private const val RECHECK_MS = 3L * 24 * 3600 * 1000
         private val extras = Regex("\\s*[(\\[][^)\\]]*(feat|ft\\.|with |remaster|version|edit|mono|stereo|deluxe|bonus|prod)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
         private val tail = Regex("\\s+-\\s+.*(remaster|version|edit|mono|stereo|single|deluxe).*$", RegexOption.IGNORE_CASE)

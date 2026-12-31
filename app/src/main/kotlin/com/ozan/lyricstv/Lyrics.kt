@@ -240,6 +240,7 @@ object LyricsParser {
 
     /** Moves the chosen lyrics to where most sources agree. Needs two others that say the same. */
     fun settle(chosen: Lyrics, found: List<Lyrics>): Lyrics {
+        if (chosen.rank >= RANK_APPLE) return chosen
         val others = found.filter { it !== chosen }.mapNotNull { delay(chosen, it) }.sorted()
         for (d in others) {
             val near = others.filter { kotlin.math.abs(it - d) <= 150 }
@@ -252,5 +253,9 @@ object LyricsParser {
         return chosen
     }
 
+    fun sameName(a: String, b: String) = plain(a).isNotEmpty() && plain(a) == plain(b)
+
     const val RANK_EXACT_LINES = 50
+    /** timed by Apple for the very recording that is playing */
+    const val RANK_APPLE = 100
 }
