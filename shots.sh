@@ -33,19 +33,33 @@ adb shell am force-stop com.ozan.lyricstv
 (sleep 1; adb shell am start -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 7) &
 adb shell screenrecord --size 1280x720 --bit-rate 8000000 --time-limit 125 /sdcard/in.mp4
 adb pull /sdcard/in.mp4 shots/entrance.mp4
-# the real app without music: the service, the settings and the search for lights
+# the buttons, the bubble and the settings, over the demo and over the waiting screen
+K() { adb shell input keyevent "$@"; }
 adb shell am force-stop com.ozan.lyricstv
 adb logcat -c
 adb shell appops set com.ozan.lyricstv SYSTEM_ALERT_WINDOW allow
-adb shell am start -W -n com.ozan.lyricstv/.MainActivity
+(adb shell screenrecord --size 1280x720 --bit-rate 8000000 --time-limit 75 /sdcard/ui.mp4) &
+sleep 1
+adb shell am start -W -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 2
+sleep 9
+K 23; sleep 3; adb exec-out screencap -p > shots/12-settings-idle.png
+K 4; sleep 20
+K 20; sleep 1.5; adb exec-out screencap -p > shots/13-controls.png
+K 21; K 21; sleep 1; K 23; sleep 2; adb exec-out screencap -p > shots/14-party-button.png
 sleep 8
-adb shell input keyevent KEYCODE_DPAD_CENTER
-sleep 2
-for i in 1 2 3 4 5 6 7; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.3; done
-adb exec-out screencap -p > shots/12-settings.png
-adb shell input keyevent KEYCODE_DPAD_CENTER
-sleep 3
-adb exec-out screencap -p > shots/13-search.png
-sleep 40
-adb exec-out screencap -p > shots/14-result.png
+K --longpress 23; sleep 1.5; adb exec-out screencap -p > shots/15-bubble.png
+K --longpress 23; sleep 5
+K 82; sleep 2.5; adb exec-out screencap -p > shots/16-settings-song.png
+K 20; sleep 0.5; K 23; sleep 1; K 20; K 20; sleep 1; K 23; sleep 2; adb exec-out screencap -p > shots/17-who.png
+K 4; sleep 1; for i in 1 2 3 4 5 6; do K 20; done; sleep 1.5; adb exec-out screencap -p > shots/18-settings-end.png
+wait
+adb pull /sdcard/ui.mp4 shots/ui.mp4
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log2.txt
+# the real app: service and screen start together
+adb shell am force-stop com.ozan.lyricstv
+adb logcat -c
+adb shell am start -W -n com.ozan.lyricstv/.MainActivity
+sleep 6
+K 23; sleep 2; K 23; sleep 3; adb exec-out screencap -p > shots/19-search.png
+sleep 45; adb exec-out screencap -p > shots/20-result.png
+adb logcat -d -s AndroidRuntime:E > shots/log3.txt

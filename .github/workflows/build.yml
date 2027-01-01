@@ -41,7 +41,7 @@ jobs:
       - name: Look at the screens
         uses: reactivecircus/android-emulator-runner@v2
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 20
         with:
           api-level: 30
           target: android-tv

@@ -160,8 +160,26 @@ class LightsTest {
         a.paint(1, 0xFF4000, null)
         wait("on") { lamp["bg_power"] == "on" && lamp["bg_bright"] == "50" && saved?.contains("ours") == true }
         a.end()
-        wait("off") { lamp["bg_power"] == "off" && lamp["bg_rgb"] == "255" && lamp["bg_bright"] == "35" && saved == null }
+        wait("off") { lamp["bg_power"] == "off" && saved == null }
+        // straight to dark: no other colour was shown on the way
+        assertEquals("${0xFF4000}", lamp["bg_rgb"])
         a.close()
+    }
+
+    @Test fun theEndIsAsChosen() {
+        var saved: String? = null
+        led["1"] = 1
+        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
+        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 300)
+        a.paint(1, 0xFF4000, null); b.paint(1, 0x0040FF, null)
+        wait("painted") { saved?.contains("ours") == true && led["5"] == 225 }
+        Thread.sleep(1200)
+        a.end(End.STAY); b.end(End.OFF)
+        wait("strip dark, its old colour kept") { led["1"] == 0 && led["5"] == 120 && led["4"] == 800 }
+        wait("ring stays") { saved == null }
+        assertEquals("${0xFF4000}", lamp["bg_rgb"])
+        assertEquals("on", lamp["bg_power"])
+        a.close(); b.close()
     }
 
     @Test fun aDeadLightHoldsNothingUp() {

@@ -48,6 +48,7 @@ class MainActivity : Activity() {
         stage.offsetWord = prefs.getInt(Settings.OFFSET_WORD, 0).toLong()
         stage.offsetLine = prefs.getInt(Settings.OFFSET_LINE, 0).toLong()
         stage.deviceName = Settings.name(prefs)
+        stage.party = Party.on(prefs)
         setContentView(stage)
         if (intent.getBooleanExtra("demo", false)) {
             Ticks.slow = intent.getIntExtra("slow", 1).toLong().coerceAtLeast(1)
@@ -70,6 +71,7 @@ class MainActivity : Activity() {
         super.onResume()
         front = true
         service?.visible = true
+        stage.over.refresh()
         // without this permission Android does not let the app open by itself; ask once
         if (demo == null && !asked && !prefs.getBoolean("overlay_asked", false) && !android.provider.Settings.canDrawOverlays(this)) {
             asked = true
@@ -91,44 +93,74 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** the arrows move the words until OK or Back */
+    private var timing = false
+        set(v) { field = v; stage.hint = if (v) getString(R.string.timing_hint) else null }
+
+    private val ok = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
+    private val song get() = stage.service?.track != null
+
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        val over = stage.over
+        val first = e.repeatCount == 0
+        if (over.open) {
+            if (code == KeyEvent.KEYCODE_MENU) { over.close(); return true }
+            if (code !in PANEL) return super.onKeyDown(code, e)
+            over.key(code, first)
+            return true
+        }
+        if (timing && !song) timing = false
         when (code) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                e.startTracking()
-                return true
-            }
+            in ok -> if (timing) { if (first) timing = false } else e.startTracking()
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> service?.togglePlay()
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT -> if (e.repeatCount == 0) service?.skip(true)
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (e.repeatCount == 0) service?.skip(false)
-            KeyEvent.KEYCODE_DPAD_UP -> nudge(50)
-            KeyEvent.KEYCODE_DPAD_DOWN -> nudge(-50)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (first) service?.skip(true)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (first) service?.skip(false)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (over.controls) over.step(true) else if (first && !timing) service?.skip(true)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (over.controls) over.step(false) else if (first && !timing) service?.skip(false)
+            KeyEvent.KEYCODE_DPAD_UP -> if (timing) nudge(50) else if (over.controls) over.hideControls() else if (song) over.showControls()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (timing) nudge(-50) else if (song) over.showControls()
             KeyEvent.KEYCODE_MENU -> settings()
             else -> return super.onKeyDown(code, e)
         }
         return true
     }
 
+    /** A long press turns the party on and off, with music and without it. */
     override fun onKeyLongPress(code: Int, e: KeyEvent): Boolean {
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-            settings()
-            return true
-        }
-        return super.onKeyLongPress(code, e)
+        if (code !in ok || stage.over.open || timing) return super.onKeyLongPress(code, e)
+        party()
+        return true
     }
 
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-            if (e.isTracking && !e.isCanceled) {
-                if (service?.track == null) settings() else service?.togglePlay()
-            }
-            return true
+        if (code !in ok) return super.onKeyUp(code, e)
+        if (!e.isTracking || e.isCanceled || stage.over.open) return true
+        val over = stage.over
+        if (!song) settings()
+        else if (!over.controls) {
+            over.showControls()
+            service?.togglePlay()
+        } else when (over.chosen()) {
+            Overlay.SPARK -> party()
+            Overlay.PREV -> service?.skip(false)
+            Overlay.PLAY -> service?.togglePlay()
+            Overlay.NEXT -> service?.skip(true)
+            Overlay.GEAR -> settings()
         }
-        return super.onKeyUp(code, e)
+        return true
     }
 
-    /** Music keeps playing when leaving the screen. */
+    /** Back closes what is open; after that the music keeps playing when leaving the screen. */
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { moveTaskToBack(true) }
+    override fun onBackPressed() {
+        val over = stage.over
+        when {
+            over.open -> over.back()
+            timing -> timing = false
+            over.controls -> over.hideControls()
+            else -> moveTaskToBack(true)
+        }
+    }
 
     private fun nudge(ms: Int) {
         val t = service?.track ?: return
@@ -170,93 +202,118 @@ class MainActivity : Activity() {
         }, true)
     }
 
+    // ---------- settings ----------
+
     private fun settings() {
-        val auto = prefs.getBoolean(Settings.AUTO_OPEN, true)
-        val boot = prefs.getBoolean(Settings.BOOT_OPEN, false)
-        val rows = arrayOf(
-            getString(R.string.set_name, Settings.name(prefs)),
-            getString(if (Devices(prefs).locked) R.string.set_lock_on else R.string.set_lock_off),
-            getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
-            getString(if (boot) R.string.set_boot_on else R.string.set_boot_off),
-            getString(if (android.provider.Settings.canDrawOverlays(this)) R.string.set_overlay_on else R.string.set_overlay),
-            getString(R.string.set_sync_all),
-            getString(R.string.set_sync_reset),
-            getString(if (service?.party?.on == true) R.string.set_party_on else R.string.set_party_off),
-            getString(R.string.set_source, service?.track?.lyrics?.let { it.source + getString(if (it.wordSync) R.string.by_word else R.string.by_line) + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
-        )
-        AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
-            when (i) {
-                0 -> rename()
-                1 -> who()
-                2 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
-                3 -> { prefs.edit().putBoolean(Settings.BOOT_OPEN, !boot).apply(); settings() }
-                4 -> overlay()
-                5 -> forAll()
-                6 -> resetAll()
-                7 -> party()
-            }
-        }.show()
+        timing = false
+        stage.over.openPage(Page(getString(R.string.settings)) { mainRows() })
     }
 
-    /** Everyone, or only the devices marked here. Every device that ever tried is listed. */
-    private fun who() {
-        val devices = service?.devices ?: return
-        val list = devices.all()
-        if (list.isEmpty()) {
-            AlertDialog.Builder(this).setTitle(R.string.lock_title).setMessage(R.string.lock_empty)
-                .setPositiveButton(R.string.close, null).show()
-            return
-        }
-        val mine = list.filter { it.mine }.map { it.id }.toMutableSet()
-        AlertDialog.Builder(this).setTitle(R.string.lock_title)
-            .setMultiChoiceItems(list.map { "\u2068${it.name.ifBlank { it.model }}\u2069" }.toTypedArray(), BooleanArray(list.size) { list[it].mine }) { _, i, on ->
-                if (on) mine += list[i].id else mine -= list[i].id
-            }
-            .setPositiveButton(R.string.lock_only) { _, _ ->
-                devices.choose(mine)
-                devices.setLocked(mine.isNotEmpty())
-                stage.toast(getString(if (mine.isEmpty()) R.string.lock_none else R.string.lock_done))
-            }
-            .setNeutralButton(R.string.lock_all) { _, _ ->
-                devices.choose(mine)
-                devices.setLocked(false)
-                stage.toast(getString(R.string.lock_open))
-            }.show()
+    private fun flag(key: String, usual: Boolean, title: Int, icon: Int): Row {
+        val on = prefs.getBoolean(key, usual)
+        return Row(getString(title), icon, on = on) { prefs.edit().putBoolean(key, !on).apply() }
     }
+
+    private fun mainRows() = buildList {
+        fun head(t: Int) = add(Row(getString(t), header = true))
+        head(R.string.group_light)
+        add(Row(getString(R.string.party), R.drawable.i_spark, getString(R.string.party_note), on = Party.on(prefs)) { party() })
+        val end = Party.end(prefs)
+        add(Row(getString(R.string.party_end), R.drawable.i_bulb,
+            value = getString(when (end) { End.BEFORE -> R.string.end_before; End.OFF -> R.string.end_off; End.STAY -> R.string.end_stay })) {
+            Party.setEnd(prefs, End.entries[(end.ordinal + 1) % End.entries.size])
+        })
+        head(R.string.group_link)
+        add(Row(getString(R.string.set_name), R.drawable.i_tv, value = "\u2068${Settings.name(prefs)}\u2069") { rename() })
+        add(Row(getString(R.string.set_lock), R.drawable.i_lock, value = getString(if (Devices(prefs).locked) R.string.lock_mine else R.string.lock_everyone)) {
+            stage.over.openPage(Page(getString(R.string.set_lock)) { lockRows() })
+        })
+        head(R.string.group_auto)
+        add(flag(Settings.AUTO_OPEN, true, R.string.set_auto, R.drawable.i_note))
+        add(flag(Settings.BOOT_OPEN, false, R.string.set_boot, R.drawable.i_power))
+        // only when something is missing
+        if (!android.provider.Settings.canDrawOverlays(this@MainActivity))
+            add(Row(getString(R.string.set_overlay), R.drawable.i_warn, getString(R.string.set_overlay_note)) { overlay() })
+        head(R.string.group_words)
+        val t = stage.service?.track
+        val l = t?.lyrics
+        if (l != null) {
+            add(Row(getString(R.string.set_timing), R.drawable.i_clock, value = seconds(t.offsetMs)) { stage.over.close(); timing = true })
+            if (t.offsetMs != 0) add(Row(getString(R.string.set_sync_all), R.drawable.i_all) { forAll() })
+        }
+        add(Row(getString(R.string.set_sync_reset), R.drawable.i_reset) { resetAll() })
+        add(Row(getString(R.string.set_source), R.drawable.i_text,
+            value = l?.let { "\u2068" + it.source + "\u2069" + getString(if (it.wordSync) R.string.by_word else R.string.by_line) } ?: "—"))
+    }
+
+    private fun seconds(ms: Int) = if (ms == 0) getString(R.string.exact) else "\u2066%+.2f\u2069".format(java.util.Locale.US, ms / 1000f)
+
+    /** Everyone, or only the devices marked here. Every device that ever tried is listed. */
+    private fun lockRows() = buildList {
+        val devices = service?.devices ?: Devices(prefs)
+        val list = devices.all()
+        val any = list.any { it.mine }
+        add(Row(getString(R.string.lock_only), R.drawable.i_lock, getString(if (any) R.string.lock_note else R.string.lock_first), on = devices.locked) {
+            if (any) devices.setLocked(!devices.locked) else stage.toast(getString(R.string.lock_first))
+        })
+        add(Row(getString(R.string.lock_title), header = true))
+        if (list.isEmpty()) add(Row(getString(R.string.lock_empty), note = getString(R.string.lock_empty_note)))
+        for (d in list) add(Row("\u2068${d.name.ifBlank { d.model }}\u2069", R.drawable.i_phone, on = d.mine) {
+            devices.choose(list.filter { it.mine != (it.id == d.id) }.map { it.id }.toSet())
+        })
+    }
+
+    // ---------- the lights ----------
+
+    private var seeking = false
 
     /** Lights in the room follow the covers. Chosen on every TV apart, and off until someone turns it on. */
     private fun party() {
-        val p = service?.party ?: return
-        if (p.on) {
-            p.turn(false)
-            stage.toast(getString(R.string.party_off))
-            return
+        val on = Party.on(prefs)
+        when {
+            on -> turnParty(false)
+            Party.known(prefs) || demo != null -> turnParty(true)
+            else -> seek()
         }
-        val wait = AlertDialog.Builder(this).setTitle(R.string.party).setMessage(R.string.party_search).setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun turnParty(on: Boolean) {
+        Party.turn(prefs, on)
+        stage.party = on
+        stage.over.bubble(getString(if (on) R.string.party_on else R.string.party_off), on)
+        stage.over.refresh()
+    }
+
+    /** The first time on this TV: which lights are there at all? */
+    private fun seek() {
+        val p = service?.party ?: return
+        if (seeking) return
+        seeking = true
+        stage.over.bubble(getString(R.string.party_search), false, 60_000)
         Thread {
             val found = runCatching { Seeker.all() }.getOrDefault(emptyList())
             runOnUiThread {
-                // closed meanwhile: changed their mind
-                if (!wait.isShowing || isDestroyed) return@runOnUiThread
-                wait.dismiss()
+                seeking = false
+                if (isDestroyed) return@runOnUiThread
                 val many = p.adopt(found)
-                if (many.isEmpty()) ready(p, found.any { it.ceiling }, found.any { !it.ceiling })
-                else AlertDialog.Builder(this).setTitle(R.string.party_which)
-                    .setItems(many.map { "CozyLife ${it.id.takeLast(4)} (${it.host})" }.toTypedArray()) { _, i ->
-                        p.choose(many[i])
-                        ready(p, found.any { it.ceiling }, true)
-                    }.show()
+                if (found.isEmpty()) stage.over.bubble(getString(R.string.party_none), false, 6000)
+                else if (many.isEmpty()) ready(found)
+                else {
+                    stage.over.bubble(getString(R.string.party_which), false)
+                    stage.over.openPage(Page(getString(R.string.party_which)) {
+                        many.map { f -> Row("\u2068CozyLife ${f.id.takeLast(4)}\u2069", R.drawable.i_bulb, value = f.host) { p.choose(f); stage.over.back(); ready(found) } }
+                    })
+                }
             }
         }.start()
     }
 
-    private fun ready(p: Party, ceiling: Boolean, strip: Boolean) {
-        if (!ceiling && !strip) {
-            AlertDialog.Builder(this).setTitle(R.string.party).setMessage(R.string.party_none).setPositiveButton(R.string.close, null).show()
-            return
-        }
-        p.turn(true)
-        stage.toast(getString(if (ceiling && strip) R.string.party_both else if (ceiling) R.string.party_ceiling else R.string.party_strip))
+    private fun ready(found: List<Found>) {
+        Party.know(prefs)
+        turnParty(true)
+        // say it when one of the two is missing
+        if (found.none { it.ceiling }) stage.over.bubble(getString(R.string.party_strip), true, 5000)
+        else if (found.all { it.ceiling }) stage.over.bubble(getString(R.string.party_ceiling), true, 5000)
     }
 
     private fun rename() {
@@ -266,6 +323,7 @@ class MainActivity : Activity() {
                 prefs.edit().putString(Settings.NAME, box.text.toString().trim()).apply()
                 stage.deviceName = Settings.name(prefs)
                 service?.restart()
+                stage.over.refresh()
             }.setNegativeButton(R.string.cancel, null).show()
     }
 
@@ -280,5 +338,10 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             Toast.makeText(this, R.string.overlay_missing, Toast.LENGTH_LONG).show()
         }
+    }
+
+    private companion object {
+        val PANEL = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
     }
 }

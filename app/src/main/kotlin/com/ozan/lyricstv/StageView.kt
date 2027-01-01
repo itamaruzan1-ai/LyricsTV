@@ -112,6 +112,8 @@ class StageView(ctx: Context) : View(ctx) {
     private var noteShow = 0f
     private var noteSync = false
 
+    var hint: String? = null
+
     fun toast(text: String, sync: Boolean = false) {
         note = text
         noteSync = sync
@@ -127,6 +129,7 @@ class StageView(ctx: Context) : View(ctx) {
         scene?.built = null
         leaving = null
         entering = null
+        over.size(w, h)
         prepareName()
     }
 
@@ -198,19 +201,15 @@ class StageView(ctx: Context) : View(ctx) {
         idleAge += dt
         idleOut = if (scene == null) 0f else idleOut + dt
 
-        c.drawColor(Color.BLACK)
         idle = near(idle, if (scene == null) 1f else 0f, 3.5f, dt)
-        if (idle > 0.002f || scene?.let { it.oldCover == null && (it.cover == null || it.coverMix < 1f || it.show < 0.99f) } != false) drawGlow(c)
+        val glow = (idle > 0.002f || scene?.let { it.oldCover == null && (it.cover == null || it.coverMix < 1f || it.show < 0.99f) } != false)
 
         leaving?.let {
             it.show = near(it.show, 0f, 4.5f, dt)
             if (it.show < 0.01f) leaving = null
         }
         scene?.let { advance(it, dt) }
-        // colours of both songs melt into each other
-        leaving?.let { backdrop(c, it, if (scene == null) it.show else 1f) }
-        scene?.let { backdrop(c, it, if (leaving == null) it.show else 1f - (leaving?.show ?: 0f)) }
-        c.drawColor(Color.argb(70, 0, 0, 0))
+        ground(c, glow)
 
         val playing = s?.clock?.playing == true
         playScale = near(playScale, if (playing) 1f else 0.9f, 7f, dt)
@@ -229,8 +228,25 @@ class StageView(ctx: Context) : View(ctx) {
         if (idle > 0.002f) drawIdle(c, idle)
         drawBars(c, pos, dt)
         drawToast(c, now, dt)
+        scene?.cover?.colours?.let { over.lead = it.first; over.second = it.second }
+        over.draw(c, dt, now, w * (0.5f - 0.265f * ease(scene?.split ?: 0f)), playing, party) { ground(it, glow) }
 
         postInvalidateOnAnimation()
+    }
+
+    /** The player's buttons, the bubble and the settings. */
+    val over = Overlay(ctx, bold)
+    /** the lights of the room follow the music */
+    var party = false
+
+    /** Only the colours. Drawn a second time inside glass, where it looks like a blur of the screen. */
+    private fun ground(c: Canvas, glow: Boolean) {
+        c.drawColor(Color.BLACK)
+        if (glow) drawGlow(c)
+        // colours of both songs melt into each other
+        leaving?.let { backdrop(c, it, if (scene == null) it.show else 1f) }
+        scene?.let { backdrop(c, it, if (leaving == null) it.show else 1f - (leaving?.show ?: 0f)) }
+        c.drawColor(Color.argb(70, 0, 0, 0))
     }
 
     private fun shift(s: Scene) = s.track.offsetMs + if (s.built?.wordSync == true) offsetWord else offsetLine
@@ -327,7 +343,7 @@ class StageView(ctx: Context) : View(ctx) {
         drawTitles(c, s, cx, lift, if (s === entering) a * ease((s.age - 0.35f) / 0.5f) else a, out)
         if (s.items.isNotEmpty()) drawLyrics(c, s, pos, dt, a, out)
         else if (s.searchedAge > 0.4f && !out) {
-            val k = ease((s.searchedAge - 0.4f) * 2) * ease((8f - s.searchedAge) / 1.2f) * a
+            val k = ease((s.searchedAge - 0.4f) * 2) * ease((8f - s.searchedAge) / 1.2f) * a * (1 - over.controlsShow)
             if (k > 0.003f) {
                 if (s.track.offline) artOffline?.let { drawArt(c, it, w / 2, h * 0.882f, h * 0.055f, 0f, k * 0.8f) }
                 label(c, context.getString(if (s.track.offline) R.string.offline else R.string.no_lyrics), w / 2, h * 0.945f, h * 0.028f, 0.65f * k, false)
@@ -1058,7 +1074,9 @@ class StageView(ctx: Context) : View(ctx) {
     }
 
     private fun drawToast(c: Canvas, now: Long, dt: Float) {
-        noteShow = near(noteShow, if (now < noteUntil) 1f else 0f, 9f, dt)
+        // while the timing is being set its instructions stay, and every step says its value
+        if (now >= noteUntil) hint?.let { note = it; noteSync = true }
+        noteShow = near(noteShow, if (now < noteUntil || hint != null) 1f else 0f, 9f, dt)
         val t = note ?: return
         if (noteShow < 0.01f) return
         textPaint.textSize = h * 0.028f

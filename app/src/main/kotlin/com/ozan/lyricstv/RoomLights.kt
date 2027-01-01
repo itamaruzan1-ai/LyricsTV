@@ -129,6 +129,8 @@ interface RoomLight {
     /** Glides to the colour over [ms]; [now] is the state it starts from. Stops early when [stop] says so. */
     fun paint(now: JSONObject, to: Glow, ms: Int, stop: () -> Boolean)
     fun restore(saved: JSONObject, ms: Int)
+    /** Fades into darkness; turned on again, it has the strength of [saved]. */
+    fun off(saved: JSONObject, ms: Int)
     /** How bright the light was, or null if it was off. */
     fun level(s: JSONObject): Int?
     fun shows(s: JSONObject, g: Glow): Boolean
@@ -186,17 +188,18 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
         Unit
     }
 
+    override fun off(saved: JSONObject, ms: Int) = talk { c ->
+        c.call("bg_set_power", "off", "smooth", ms)
+        Unit
+    }
+
     override fun restore(saved: JSONObject, ms: Int) = talk { c ->
         val bright = saved.getInt("bright")
         val flow = saved.optString("flow").split(",").map { it.trim() }
         val colour = if (saved.has("ct")) "2,${saved.getInt("ct")}" else "1,${saved.getInt("rgb")}"
         when {
-            !saved.getBoolean("on") -> {
-                // back to its own colour first, so that it is still there when someone turns it on
-                c.call("bg_start_cf", 1, 1, "${ms / 2},$colour,$bright")
-                Thread.sleep(ms / 2L + 100)
-                c.call("bg_set_power", "off", "smooth", ms / 2)
-            }
+            // it was dark: straight back to dark, without showing another colour on the way
+            !saved.getBoolean("on") -> c.call("bg_set_power", "off", "smooth", ms)
             flow.size >= 6 && flow.size % 4 == 2 && flow.all { it.toIntOrNull() != null } ->
                 c.call("bg_start_cf", flow[0].toInt(), flow[1].toInt(), flow.drop(2).joinToString(","))
             else -> c.call("bg_start_cf", 1, 1, "$ms,$colour,$bright")
@@ -284,24 +287,32 @@ class TvStrip(private val host: () -> String, private val port: Int = PORT) : Ro
         }
     }
 
+    /** What was there: a colour, plain white, or a moving scene. */
+    private fun look(saved: JSONObject) = JSONObject().apply {
+        val keys = when {
+            saved.optInt("2") > 0 -> listOf("2", "4", "7", "8")
+            saved.coloured() -> listOf("2", "4", "5", "6")
+            else -> listOf("2", "3", "4")
+        }
+        for (k in keys) if (saved.has(k)) put(k, saved.get(k))
+    }
+
+    override fun off(saved: JSONObject, ms: Int) {
+        val now = read()
+        if (!now.on()) return
+        if (now.coloured() && now.optInt("2") == 0)
+            paint(now, Glow(CoverColours.rgb(now.getInt("5") % 360f, now.getInt("6") / 1000f), 1), ms) { false }
+        // dark, and in the same breath its old colour for the next time
+        talk { c -> c.set(look(saved).put("1", 0)) }
+    }
+
     override fun restore(saved: JSONObject, ms: Int) {
-        val lit = saved.on()
+        if (!saved.on()) return off(saved, ms)
         if (saved.coloured() && saved.optInt("2") == 0) {
             val rgb = CoverColours.rgb(saved.getInt("5") % 360f, saved.getInt("6") / 1000f)
-            paint(read(), Glow(rgb, (saved.optInt("4", 500) / 10).coerceIn(1, 100)), if (lit) ms else ms / 2) { false }
+            paint(read(), Glow(rgb, (saved.optInt("4", 500) / 10).coerceIn(1, 100)), ms) { false }
         }
-        talk { c ->
-            // exactly as it was: a colour, plain white, or a moving scene
-            val keys = when {
-                saved.optInt("2") > 0 -> listOf("2", "4", "7", "8")
-                saved.coloured() -> listOf("2", "4", "5", "6")
-                else -> listOf("2", "3", "4")
-            }
-            val d = JSONObject().put("1", if (lit) saved.get("1") else 1)
-            for (k in keys) if (saved.has(k)) d.put(k, saved.get(k))
-            c.set(d)
-            if (!lit) c.set(JSONObject().put("1", 0))
-        }
+        talk { c -> c.set(look(saved).put("1", saved.get("1"))) }
     }
 
     override fun level(s: JSONObject) = if (s.on()) (s.optInt("4", 500) / 10).coerceIn(1, 100) else null

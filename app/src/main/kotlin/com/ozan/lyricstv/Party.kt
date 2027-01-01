@@ -1,7 +1,6 @@
 package com.ozan.lyricstv
 
 import android.content.SharedPreferences
-import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import java.net.Inet4Address
@@ -16,9 +15,9 @@ import org.json.JSONObject
  * and lets go the moment somebody else has changed it.
  */
 class LightKeeper(private val name: String, private val light: RoomLight, private val load: () -> String?, private val save: (String?) -> Unit,
-                  private val seek: () -> Unit = {}, private val log: (String) -> Unit = {}, private val glideMs: Int = 3000, private val retryMs: Long = 30_000) {
-    /** [visit] is one time of playing; a colour of null means the music is over. */
-    private class Wish(val visit: Int, val rgb: Int?, val fixed: Int?)
+                  private val seek: () -> Unit = {}, private val log: (String) -> Unit = {}, private val glideMs: Int = 3000, private val retryMs: Long = 30_000, late: End = End.BEFORE) {
+    /** [visit] is one time of playing; a colour of null means the music is over, and then [end] counts. */
+    private class Wish(val visit: Int, val rgb: Int?, val fixed: Int?, val end: End = End.BEFORE)
 
     private val lock = Object()
     private var wish: Wish? = null
@@ -38,11 +37,11 @@ class LightKeeper(private val name: String, private val light: RoomLight, privat
         }
         Thread({ work() }, "light-$name").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 }.start()
         // the app was stopped in the middle of a song, so the light is still waiting
-        if (before != null) end()
+        if (before != null) end(late)
     }
 
     fun paint(visit: Int, rgb: Int, fixed: Int?) = put(Wish(visit, rgb, fixed))
-    fun end() = put(Wish(-1, null, null))
+    fun end(how: End = End.BEFORE) = put(Wish(-1, null, null, how))
     fun close() = synchronized(lock) { closed = true; lock.notifyAll() }
 
     private fun put(w: Wish) = synchronized(lock) { wish = w; lock.notifyAll() }
@@ -69,7 +68,7 @@ class LightKeeper(private val name: String, private val light: RoomLight, privat
             var tries = 0
             while (true) {
                 val done = try {
-                    if (w.rgb == null) finish() else show(w)
+                    if (w.rgb == null) finish(w.end) else show(w)
                     true
                 } catch (e: Exception) {
                     log("$name: ${e.message}")
@@ -128,30 +127,31 @@ class LightKeeper(private val name: String, private val light: RoomLight, privat
         keep()
     }
 
-    private fun finish() {
+    private fun finish(how: End) {
         visit = -1
         val b = before ?: return
         if (ours == null || light.alike(light.read(), ours!!)) {
-            light.restore(b, glideMs)
+            when (how) { End.BEFORE -> light.restore(b, glideMs); End.OFF -> light.off(b, glideMs); End.STAY -> {} }
             // let it arrive, so that a song starting right now does not save a half-way colour
-            Thread.sleep(glideMs + 500L)
+            if (how != End.STAY) Thread.sleep(glideMs + 500L)
         } else log("$name: changed by hand, left as it is")
         forget()
     }
 }
 
+/** What happens to the lights when the music is over. */
+enum class End { BEFORE, OFF, STAY }
+
 /** "A party in the room": while music plays, the lights take the colours of the cover. */
 class Party(private val prefs: SharedPreferences) {
-    private val one = Executors.newSingleThreadExecutor { r -> Thread(r, "party").apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 1 } }
-
     private fun keeper(name: String, light: RoomLight) = LightKeeper(name, light, { prefs.getString("party_$name", null) },
         { prefs.edit().apply { if (it == null) remove("party_$name") else putString("party_$name", it) }.apply() },
-        { find() }, { Log.i("LyricsTV", it) })
+        { find() }, { Log.i("LyricsTV", it) }, late = end(prefs))
 
     private val ceiling = keeper("ceiling", CeilingRing({ prefs.getString(CEILING, null) ?: HOME }))
     private val strip = keeper("strip", TvStrip({ prefs.getString(STRIP, null) ?: throw java.io.IOException("not found yet") }))
 
-    val on get() = prefs.getBoolean(ON, false)
+    val on get() = on(prefs)
 
     private var visit = 0
     private var playing = false
@@ -163,7 +163,8 @@ class Party(private val prefs: SharedPreferences) {
     /** Called many times a second from the player; decides, and leaves the work to the keepers. */
     fun update(t: Track?, sound: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        if (!on) { stop(); return }
+        // turned off by hand: always back to how the room was
+        if (!on) { stop(End.BEFORE); return }
         if (t != null && sound) {
             lastSound = now
             if (!playing) { playing = true; visit++; seen = null; shown = null; shownOf = null }
@@ -176,29 +177,25 @@ class Party(private val prefs: SharedPreferences) {
             shown = c
             shownOf = t
             val v = visit
-            one.execute { runCatching { light(c, v) }.onFailure { Log.w("LyricsTV", "party", it) } }
-        } else if (playing && now - lastSound > if (t == null) 5_000 else 60_000) stop()
+            light(c, v)
+        } else if (playing && now - lastSound > if (t == null) 5_000 else 60_000) stop(end(prefs))
     }
 
     private fun light(c: Cover, v: Int) {
-        val n = 48
-        val small = Bitmap.createScaledBitmap(c.picture, n, n, true)
-        val px = IntArray(n * n)
-        small.getPixels(px, 0, n, 0, 0, n, n)
-        val two = CoverColours.pick(px)
+        val two = c.colours
         val dim = if (two == null) CoverColours.WARM.bright else null
         ceiling.paint(v, two?.first ?: CoverColours.WARM.rgb, dim)
         strip.paint(v, two?.second ?: CoverColours.WARM.rgb, dim)
     }
 
-    private fun stop() {
+    private fun stop(how: End) {
         if (!playing) return
         playing = false
-        // after the colours of the last cover, if they are still being worked out
-        one.execute { ceiling.end(); strip.end() }
+        ceiling.end(how)
+        strip.end(how)
     }
 
-    fun close() { ceiling.close(); strip.close(); one.shutdown() }
+    fun close() { ceiling.close(); strip.close() }
 
     private var soughtAt = 0L
 
@@ -222,15 +219,23 @@ class Party(private val prefs: SharedPreferences) {
     }
 
     fun choose(f: Found) = prefs.edit().putString(STRIP, f.host).putString(STRIP_ID, f.id).apply()
-    fun turn(on: Boolean) = prefs.edit().putBoolean(ON, on).apply()
 
-    private companion object {
-        const val ON = "party"
-        const val CEILING = "party_ceiling_host"
-        const val STRIP = "party_strip_host"
-        const val STRIP_ID = "party_strip_id"
+    companion object {
+        fun on(p: SharedPreferences) = p.getBoolean(ON, false)
+        fun turn(p: SharedPreferences, on: Boolean) = p.edit().putBoolean(ON, on).apply()
+        /** the lights of this room were found once, so the shortcut works at once */
+        fun known(p: SharedPreferences) = p.getBoolean(KNOWN, p.getBoolean(ON, false))
+        fun know(p: SharedPreferences) = p.edit().putBoolean(KNOWN, true).apply()
+        fun end(p: SharedPreferences) = End.entries.getOrElse(p.getInt(END, 0)) { End.BEFORE }
+        fun setEnd(p: SharedPreferences, e: End) = p.edit().putInt(END, e.ordinal).apply()
+        private const val KNOWN = "party_known"
+        private const val END = "party_end"
+        private const val ON = "party"
+        private const val CEILING = "party_ceiling_host"
+        private const val STRIP = "party_strip_host"
+        private const val STRIP_ID = "party_strip_id"
         /** the lamp in Itamar's room */
-        const val HOME = "10.0.0.18"
+        private const val HOME = "10.0.0.18"
     }
 }
 

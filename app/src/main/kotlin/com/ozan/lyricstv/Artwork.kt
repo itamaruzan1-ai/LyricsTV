@@ -13,7 +13,7 @@ import java.util.Locale
 import org.json.JSONObject
 
 /** A cover ready for drawing: rounded picture plus a tiny blurred copy for the background. */
-class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap) {
+class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap, val colours: Pair<Int, Int>?) {
     private val print: IntArray by lazy {
         val small = Bitmap.createScaledBitmap(picture, 16, 16, true)
         IntArray(256).also { small.getPixels(it, 0, 16, 0, 0, 16, 16) }
@@ -53,7 +53,9 @@ object Artwork {
         val soft = Bitmap.createBitmap(size / 2, size / 2, Bitmap.Config.ARGB_8888)
         p.shader = BitmapShader(big, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         Canvas(soft).drawRoundRect(0f, 0f, size / 2f, size / 2f, size * 0.0175f, size * 0.0175f, p)
-        return Cover(round, blur(square), soft)
+        val dots = IntArray(48 * 48)
+        Bitmap.createScaledBitmap(square, 48, 48, true).getPixels(dots, 0, 48, 0, 0, 48, 48)
+        return Cover(round, blur(square), soft, CoverColours.pick(dots))
     }
 
     private fun blur(src: Bitmap): Bitmap {
