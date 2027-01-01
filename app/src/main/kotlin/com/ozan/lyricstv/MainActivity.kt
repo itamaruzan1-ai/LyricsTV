@@ -243,7 +243,7 @@ class MainActivity : Activity() {
         }
         add(Row(getString(R.string.set_sync_reset), R.drawable.i_reset) { resetAll() })
         add(Row(getString(R.string.set_source), R.drawable.i_text,
-            value = l?.let { "\u2068" + it.source + "\u2069" + getString(if (it.wordSync) R.string.by_word else R.string.by_line) } ?: "—"))
+            value = l?.let { "\u200F\u2068" + it.source + "\u2069" + getString(if (it.wordSync) R.string.by_word else R.string.by_line) } ?: "—"))
     }
 
     private fun seconds(ms: Int) = if (ms == 0) getString(R.string.exact) else "\u2066%+.2f\u2069".format(java.util.Locale.US, ms / 1000f)

@@ -264,9 +264,9 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     }
 
     private fun tall(r: Row) = h * when {
-        r.header -> 0.058f
-        r.note != null -> 0.092f
-        else -> 0.066f
+        r.header -> 0.053f
+        r.note != null -> 0.088f
+        else -> 0.062f
     }
 
     private fun drawPanel(c: Canvas, dt: Float, glass: (Canvas) -> Unit) {
@@ -309,9 +309,13 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
             c.drawRoundRect(left + s, light + h * 0.003f, right - s, light + lightTall - h * 0.003f, h * 0.018f, h * 0.018f, fill)
         }
         y = 0f
+        val whole = a
         rows.forEachIndexed { i, r ->
             val t = tall(r)
             val mid = y + t / 2
+            // a row that leaves the glass fades instead of being cut
+            val at = mid - scroll
+            val a = whole * ease((at / t - 0.1f) / 0.4f) * ease(((room - at) / t - 0.1f) / 0.4f)
             if (r.header) {
                 write(c, r.title, edge, y + t * 0.78f, h * 0.0205f, 0.5f * a, true, Paint.Align.RIGHT, wide)
             } else {

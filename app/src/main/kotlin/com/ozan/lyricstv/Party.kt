@@ -224,7 +224,7 @@ class Party(private val prefs: SharedPreferences) {
         fun on(p: SharedPreferences) = p.getBoolean(ON, false)
         fun turn(p: SharedPreferences, on: Boolean) = p.edit().putBoolean(ON, on).apply()
         /** the lights of this room were found once, so the shortcut works at once */
-        fun known(p: SharedPreferences) = p.getBoolean(KNOWN, p.getBoolean(ON, false))
+        fun known(p: SharedPreferences) = p.getBoolean(KNOWN, p.contains(ON))
         fun know(p: SharedPreferences) = p.edit().putBoolean(KNOWN, true).apply()
         fun end(p: SharedPreferences) = End.entries.getOrElse(p.getInt(END, 0)) { End.BEFORE }
         fun setEnd(p: SharedPreferences, e: End) = p.edit().putInt(END, e.ordinal).apply()

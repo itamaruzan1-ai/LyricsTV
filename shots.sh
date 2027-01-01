@@ -56,10 +56,11 @@ wait
 adb pull /sdcard/ui.mp4 shots/ui.mp4
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log2.txt
 # the real app: service and screen start together
-adb shell am force-stop com.ozan.lyricstv
+adb shell pm clear com.ozan.lyricstv
+adb shell appops set com.ozan.lyricstv SYSTEM_ALERT_WINDOW allow
 adb logcat -c
 adb shell am start -W -n com.ozan.lyricstv/.MainActivity
-sleep 6
+sleep 8
 K 23; sleep 2; K 23; sleep 3; adb exec-out screencap -p > shots/19-search.png
 sleep 45; adb exec-out screencap -p > shots/20-result.png
 adb logcat -d -s AndroidRuntime:E > shots/log3.txt
