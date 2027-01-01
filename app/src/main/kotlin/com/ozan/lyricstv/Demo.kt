@@ -87,7 +87,10 @@ class Demo(stage: StageView) : Source {
             if (step == 0 && age > 4000) { step = 1; play(hebrew, 60) }
             if (step == 1 && age > 38_000) { step = 2; play(english, 40) }
             if (step == 2 && age > 50_000) { step = 3; play(bare, 40) }
-            if (step > 0) clock.tick(rtpBase + ((now - songAt) * 44.1).toLong(), now)
+            if (step == 3 && age > 60_000) { step = 4; play(hebrew, 60) }
+            // a pause: the sound stands still
+            val heard = if (step == 4) minOf(now - songAt, 6000L) else now - songAt
+            if (step > 0) clock.tick(rtpBase + (heard * 44.1).toLong(), now)
             beat = max(beat * 0.86f, if (now % 520 < 20) 1f else 0f)
             main.postDelayed(this, 16)
         }

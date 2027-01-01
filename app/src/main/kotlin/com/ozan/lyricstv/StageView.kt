@@ -30,7 +30,7 @@ class StageView(ctx: Context) : View(ctx) {
     /** general corrections: word-timed and line-timed lyrics are made differently */
     var offsetWord = 0L
     var offsetLine = 0L
-    var deviceName = "מנגינה"
+    var deviceName = "מתנגן"
 
     private var w = 1f
     private var h = 1f
@@ -53,14 +53,13 @@ class StageView(ctx: Context) : View(ctx) {
         @Suppress("DiscouragedApi")
         val id = resources.getIdentifier(name, "drawable", context.packageName)
         if (id == 0) return null
-        val o = BitmapFactory.Options().apply { inScaled = false; inSampleSize = 2 }
+        val o = BitmapFactory.Options().apply { inScaled = false }
         return BitmapFactory.decodeResource(resources, id, o)
     }
 
     // The illustrator's pictures. A missing file is replaced by a simple drawing.
-    private val artWaiting by lazy { asset("waiting") }
     private val artLogo by lazy { asset("logo_wide") }
-    private val artNoLyrics by lazy { asset("no_lyrics") }
+    private val artOffline by lazy { asset("offline") }
     private val artVinyl by lazy { asset("vinyl") }
     private val artPause by lazy { asset("pause") }
     private val artSync by lazy { asset("sync") }
@@ -237,20 +236,8 @@ class StageView(ctx: Context) : View(ctx) {
 
     // ---------- background ----------
 
-    private val idleBlur: Bitmap by lazy {
-        val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(b)
-        cv.drawColor(0xFF120A3A.toInt())
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        fun blob(x: Float, y: Float, r: Float, col: Int) {
-            p.shader = android.graphics.RadialGradient(x, y, r, col, col and 0x00FFFFFF, Shader.TileMode.CLAMP)
-            cv.drawCircle(x, y, r, p)
-        }
-        blob(14f, 16f, 34f, 0xFF3B1FD6.toInt())
-        blob(52f, 20f, 28f, 0xFF00A99D.toInt())
-        blob(40f, 54f, 32f, 0xFFD6453B.toInt())
-        b
-    }
+    /** The illustrator's sunset, already tiny and soft. */
+    private val idleBlur: Bitmap by lazy { asset("sunset")!! }
 
     private fun backdrop(c: Canvas, s: Scene, alpha: Float) {
         val a = ease(alpha)
@@ -289,8 +276,8 @@ class StageView(ctx: Context) : View(ctx) {
         else if (s.searchedAge > 0.4f && !out) {
             val k = ease((s.searchedAge - 0.4f) * 2) * ease((8f - s.searchedAge) / 1.2f) * a
             if (k > 0.003f) {
-                artNoLyrics?.let { drawArt(c, it, w * 0.84f, h * 0.36f, h * 0.2f, 0f, k) }
-                label(c, context.getString(R.string.no_lyrics), w * 0.84f, h * 0.52f, h * 0.028f, 0.65f * k, false)
+                if (s.track.offline) artOffline?.let { drawArt(c, it, w * 0.84f, h * 0.4f, h * 0.11f, 0f, k * 0.8f) }
+                label(c, context.getString(if (s.track.offline) R.string.offline else R.string.no_lyrics), w * 0.84f, h * 0.52f, h * 0.028f, 0.65f * k, false)
             }
         }
     }
@@ -302,6 +289,8 @@ class StageView(ctx: Context) : View(ctx) {
     private var meltWarp = false
     private var coverShow = 0f
     private var vinylShow = 0f
+    private var vinylTurn = 0f
+    private var vinylSpeed = 0f
     private var coverX = 0f
     private val mesh = FloatArray((MESH + 1) * (MESH + 1) * 2)
 
@@ -330,10 +319,13 @@ class StageView(ctx: Context) : View(ctx) {
 
         val cy = h * 0.385f
         val beat = service?.beat ?: 0f
+        // the record stops when the music does
+        vinylSpeed = near(vinylSpeed, if (service?.clock?.playing == true) 1f else 0f, 3f, dt)
+        vinylTurn = (vinylTurn + vinylSpeed * 60 * dt) % 360
         if (vinylShow > 0.003f) {
             val size = h * 0.5f * playScale * (0.86f + 0.14f * vinylShow)
             val v = artVinyl
-            if (v != null) drawArt(c, v, coverX, cy, size, time * 40f, ease(vinylShow)) else drawVinyl(c, coverX, cy, size / 2, ease(vinylShow))
+            if (v != null) drawArt(c, v, coverX, cy, size, vinylTurn, ease(vinylShow)) else drawVinyl(c, coverX, cy, size / 2, ease(vinylShow))
         }
         val now = coverNow ?: return
         val was = coverWas
@@ -355,7 +347,13 @@ class StageView(ctx: Context) : View(ctx) {
             paint(c, now.soft, a * ease((melt - 0.28f) / 0.4f), flow)
             paint(c, now.picture, a * ease((melt - 0.64f) / 0.36f), flow)
         }
-        if (pauseShow > 0.01f) artPause?.let { drawArt(c, it, coverX, cy, h * 0.16f * (0.7f + 0.3f * pauseShow), 0f, pauseShow * a) }
+        if (pauseShow > 0.01f) {
+            fill.color = Color.BLACK
+            fill.alpha = (105 * pauseShow * a).toInt()
+            c.drawRoundRect(rect, size * 0.035f, size * 0.035f, fill)
+            fill.color = Color.WHITE
+        }
+        if (pauseShow > 0.01f) artPause?.let { drawArt(c, it, coverX, cy, h * 0.115f * (0.7f + 0.3f * pauseShow), 0f, pauseShow * a) }
     }
 
     /** Draws into [rect]; [flow] bends the inside like water while the outline stays put. */
@@ -602,33 +600,54 @@ class StageView(ctx: Context) : View(ctx) {
 
     // ---------- waiting screen and messages ----------
 
+    /** Right, top, bottom and left of the three lines inside the 1600x500 logo picture. */
+    private val lines = arrayOf(floatArrayOf(1186f, 70f, 1546f, 141f), floatArrayOf(1072f, 190f, 1546f, 280f), floatArrayOf(1283f, 329f, 1546f, 400f))
+    private val word = android.graphics.Rect(40, 50, 1020, 440)
+    private var idleAge = 0f
+    private var idleLast = 0f
+    private var idleTime = 0f
+
+    /**
+     * The logo, alive: the middle line is drawn first, the others and the name follow. Every
+     * few seconds the light walks through the lines, the way it walks through lyrics.
+     */
     private fun drawIdle(c: Canvas, a: Float) {
         val e = ease(a)
-        val cy = h * 0.4f + sin(time * 0.9f) * h * 0.012f - (1 - e) * h * 0.06f
-        val art = artWaiting
-        if (art != null) drawArt(c, art, w / 2, cy, h * 0.42f, 0f, e) else {
-            val lengths = floatArrayOf(0.2f, 0.29f, 0.16f)
-            val at = time / 2.4f % 3.6f
-            for (i in 0..2) {
-                val half = w * lengths[i] / 2
-                val y = cy + (i - 1) * h * 0.062f
-                val t = h * 0.0095f
-                val f = ease(at - i)
-                val gone = ease((at - 3f) / 0.6f)
-                fill.alpha = (46 * e).toInt()
-                c.drawRoundRect(w / 2 - half, y - t, w / 2 + half, y + t, t, t, fill)
-                if (f > 0.02f) {
-                    fill.alpha = (235 * e * (1 - gone)).toInt()
-                    c.drawRoundRect(w / 2 + half - 2 * half * f, y - t, w / 2 + half, y + t, t, t, fill)
-                }
+        idleAge = if (a < idleLast) 9f else idleAge + (time - idleTime).coerceIn(0f, 0.1f)
+        if (a < 0.02f) idleAge = 0f
+        idleTime = time
+        idleLast = a
+        val k = h * 0.3f / 500f
+        val x = w / 2 - 800f * k
+        val y = h * 0.4f - 245f * k - (1 - e) * h * 0.05f + sin(time * 0.8f) * h * 0.004f
+        val beat = (idleAge - 4f).coerceAtLeast(0f) % 7f
+        for (i in 0..2) {
+            val l = lines[i]
+            val come = ease((idleAge - if (i == 1) 0.15f else 0.75f) / if (i == 1) 0.7f else 0.25f)
+            // middle, then bottom, then top, then back to the middle
+            val lit = if (idleAge < 4f) (if (i == 1) 1f else 0f) else when (i) {
+                1 -> 1 - ease(beat / 0.5f) + ease((beat - 2.4f) / 0.5f)
+                2 -> ease(beat / 0.5f) - ease((beat - 1.2f) / 0.5f)
+                else -> ease((beat - 1.2f) / 0.5f) - ease((beat - 2.4f) / 0.5f)
             }
-            fill.alpha = 255
+            val grow = if (i == 1) come else 1f
+            val r = (l[3] - l[1]) / 2 * k
+            val right = x + l[2] * k
+            val left = (right - 2 * r) - ((l[2] - l[0]) * k - 2 * r) * grow
+            fill.alpha = (255 * e * come * (0.35f + 0.65f * lit)).toInt().coerceIn(0, 255)
+            c.drawRoundRect(left, y + l[1] * k, right, y + l[3] * k, r, r, fill)
         }
-        val logo = artLogo
-        if (logo != null) drawArt(c, logo, w / 2, h * 0.68f, h * 0.3f, 0f, e)
-        else label(c, context.getString(R.string.app_name), w / 2, h * 0.7f, h * 0.06f, e, true)
-        label(c, context.getString(R.string.how_to), w / 2, h * 0.785f, h * 0.031f, e * 0.8f, false)
-        label(c, "\u2068$deviceName\u2069", w / 2, h * 0.835f, h * 0.031f, e, true)
+        fill.alpha = 255
+        val named = ease((idleAge - 0.7f) / 0.6f) * e
+        artLogo?.let {
+            picture.alpha = (255 * named).toInt()
+            rect.set(x + word.left * k, y + word.top * k, x + word.right * k, y + word.bottom * k)
+            c.drawBitmap(it, word, rect, picture)
+            picture.alpha = 255
+        }
+        val help = ease((idleAge - 1.3f) / 0.8f) * e
+        label(c, context.getString(R.string.how_to), w / 2, h * 0.72f, h * 0.031f, help * 0.75f, false)
+        label(c, "\u2068$deviceName\u2069", w / 2, h * 0.772f, h * 0.034f, help, true)
     }
 
     private fun drawToast(c: Canvas, now: Long, dt: Float) {

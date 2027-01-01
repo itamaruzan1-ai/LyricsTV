@@ -3,7 +3,6 @@
     <style name="Theme.LyricsTV" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowFullscreen">true</item>
-        <item name="android:colorAccent">#00D9C8</item>
+        <item name="android:colorAccent">#F08A4B</item>
     </style>
-    <color name="ic_bg">#2A14B8</color>
 </resources>

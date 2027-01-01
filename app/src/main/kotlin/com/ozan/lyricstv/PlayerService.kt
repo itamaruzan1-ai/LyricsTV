@@ -47,6 +47,8 @@ class Track(val title: String, val artist: String, val album: String, val metaDu
     @Volatile var lyrics: Lyrics? = null
     /** true once every source has answered */
     @Volatile var searched = false
+    /** nothing was found because there is no internet */
+    @Volatile var offline = false
     /** the listener's own correction for this song */
     @Volatile var offsetMs = 0
     val key get() = "song:$title|$artist"
@@ -302,7 +304,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val t = track
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_note).setContentIntent(open).setOngoing(true)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_lines).setContentIntent(open).setOngoing(true)
             .setContentTitle(t?.title ?: getString(R.string.app_name))
             .setContentText(t?.artist ?: getString(R.string.waiting)).build()
     }
@@ -359,6 +361,12 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         main.post { offer(t) }
     }
 
+    private fun online(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork ?: return false)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
     private fun offer(t: Track) {
         if (t.same(next)) return
         if (t.same(track)) {
@@ -374,6 +382,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         lastArt?.takeIf { now - artAt < 300 }?.let { setArt(t, it) }
         t.lyricsJob = scope.launch {
             repo.load(t.title, t.artist, t.album, t.metaDurationMs) { l -> withContext(Dispatchers.Main) { t.lyrics = l } }
+            if (t.lyrics == null) t.offline = !online()
             t.searched = true
         }
         if (track == null || !clock.playing || now - switchedAt < 1500) commit()
@@ -451,5 +460,5 @@ object Settings {
     const val OFFSET_LINE = "offset_line"
     const val NAME = "name"
     fun of(ctx: Context): android.content.SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "מנגינה"
+    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "מתנגן"
 }
