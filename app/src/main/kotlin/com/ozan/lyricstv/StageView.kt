@@ -753,7 +753,7 @@ class StageView(ctx: Context) : View(ctx) {
         drawName(c, w / 2 - 800f * k, h * 0.4f - 245f * k, k, glide((idleAge - idleOut - 2.32f) / 0.6f), clear)
         val help = ease((idleAge - idleOut - 2.55f) / 0.7f) * clear
         howTo(c, h * 0.72f, help)
-        label(c, "\u2068$deviceName\u2069", w / 2, h * 0.784f, h * 0.0408f, help, true)
+        label(c, "\u2068$deviceName\u2069", w / 2, h * 0.797f, h * 0.0408f, help, true)
         if (scene == null && idleAge < 0.3f) c.drawColor(Color.argb((255 * (1 - ease(idleAge / 0.3f))).toInt(), 0, 0, 0))
     }
 
