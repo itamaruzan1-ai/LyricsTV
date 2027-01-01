@@ -61,6 +61,11 @@ class MainActivity : Activity() {
     private var front = false
     private var asked = false
 
+    override fun onStart() {
+        super.onStart()
+        stage.opened()
+    }
+
     override fun onResume() {
         super.onResume()
         front = true

@@ -145,4 +145,26 @@ class CoreTest {
         assertFalse(LyricsParser.plausible(exact.lines, "a", "b", 3000))
         assertTrue(LyricsParser.plausible(exact.lines, "a", "b", 60_000))
     }
+
+    /** The line-to-words shape: exactly the line at first, exactly the ink at the end, never empty between. */
+    @Test fun lineBecomesWords() {
+        val cols = 200
+        val rows = 60
+        val ink = ByteArray(cols * rows) { i -> if (i % cols in 120..180 && i / cols in 20..40) -1 else 0 }
+        val d = Melt.distances(ink, cols, rows)
+        assertEquals(-1f, d[30 * cols + 120], 0.01f)
+        assertEquals(5f, d[30 * cols + 115], 0.01f)
+        val m = Melt(cols, rows, 0.5f, 20f, 20f, ink, 1.5f, 342f, 122f, true)
+        val out = ByteArray(cols * rows)
+        fun at(x: Int, y: Int) = out[y * cols + x].toInt() and 255
+        m.draw(out, cols, 40f, 342f, 40f, 15f, 0f, 1f, 0.4f)
+        assertEquals(255, at(100, 30)); assertEquals(0, at(100, 2)); assertTrue(at(15, 30) < 30)
+        m.draw(out, cols, 40f, 342f, 40f, 15f, 1f, 1f, 0.4f)
+        assertEquals(102, at(150, 30)); assertEquals(0, at(100, 30)); assertEquals(0, at(60, 30))
+        var q = 0f
+        while (q <= 1f) { m.draw(out, cols, 40f, 342f, 40f, 15f, q, 1f, 0.4f); assertTrue(at(165, 30) > 60); q += 0.05f }
+        val t = System.nanoTime()
+        repeat(200) { m.draw(out, cols, 40f, 342f, 40f, 15f, 0.5f, 1f, 0.4f) }
+        println("melt: ${(System.nanoTime() - t) / 200 / 1000} us per ${cols * rows} points")
+    }
 }
