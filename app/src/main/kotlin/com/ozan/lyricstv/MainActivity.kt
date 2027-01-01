@@ -218,6 +218,15 @@ class MainActivity : Activity() {
         fun head(t: Int) = add(Row(getString(t), header = true))
         head(R.string.group_light)
         add(Row(getString(R.string.party), R.drawable.i_spark, getString(R.string.party_note), on = Party.on(prefs)) { party() })
+        val now = Party.rhythm(prefs)
+        fun card(r: Rhythm, title: Int, note: Int, icon: Int) =
+            Card(getString(title), getString(note), stage.rhythms[r.ordinal], icon, r == now) { Party.setRhythm(prefs, r) }
+        val lit = Party.on(prefs)
+        add(Row("cards", cards = listOf(
+            card(Rhythm.CALM, R.string.rhythm_calm, R.string.rhythm_calm_note, R.drawable.i_slow),
+            card(Rhythm.BEAT, R.string.rhythm_beat, R.string.rhythm_beat_note, R.drawable.i_beat),
+            card(Rhythm.WILD, R.string.rhythm_wild, R.string.rhythm_wild_note, R.drawable.i_wild)),
+            unfold = lit, act = if (lit) ({}) else null))
         val end = Party.end(prefs)
         add(Row(getString(R.string.party_end), R.drawable.i_bulb,
             value = getString(when (end) { End.BEFORE -> R.string.end_before; End.OFF -> R.string.end_off; End.STAY -> R.string.end_stay })) {

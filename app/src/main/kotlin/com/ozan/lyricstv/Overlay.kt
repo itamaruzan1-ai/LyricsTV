@@ -19,7 +19,12 @@ import kotlin.math.exp
 
 /** One row of the settings. Without [act] it only tells something. */
 class Row(val title: String, val icon: Int = 0, val note: String? = null, val value: String? = null, val on: Boolean? = null,
-          val header: Boolean = false, val act: (() -> Unit)? = null)
+          val header: Boolean = false,
+          /** three pictures side by side; they unfold only while [unfold] */
+          val cards: List<Card>? = null, val unfold: Boolean = true, val act: (() -> Unit)? = null)
+
+/** One of several choices: [art] is the illustrator's picture, [icon] stands in for it. */
+class Card(val title: String, val note: String, val art: Bitmap?, val icon: Int, val chosen: Boolean, val pick: () -> Unit)
 
 /** A page of the settings; [rows] is asked again after every change. */
 class Page(val title: String, val rows: () -> List<Row>)
@@ -74,7 +79,7 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     private fun drawIcon(c: Canvas, id: Int, x: Float, y: Float, size: Float, colour: Int, a: Float, tint: Boolean = false) {
         if (a <= 0.003f) return
         val b = icon(id)
-        inkPaint.shader = if (!tint) null else LinearGradient(x + size / 2, y - size / 2, x - size / 2, y + size / 2, lighter(one), lighter(two), Shader.TileMode.CLAMP)
+        inkPaint.shader = if (!tint) null else LinearGradient(x + size / 2, y - size / 2, x - size / 2, y + size / 2, one, two, Shader.TileMode.CLAMP)
         inkPaint.color = colour
         inkPaint.alpha = (255 * a).toInt().coerceIn(0, 255)
         rect.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
@@ -82,8 +87,6 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         inkPaint.shader = null
     }
 
-    /** The colours of a dark cover still have to be seen on dark glass. */
-    private fun lighter(c: Int) = CoverColours.mix(c and 0xFFFFFF, 0xFFFFFF, 0.22f) or (255 shl 24)
 
     private fun write(c: Canvas, s: String, x: Float, y: Float, size: Float, a: Float, strong: Boolean, align: Paint.Align, room: Float) {
         if (a <= 0.003f || s.isEmpty()) return
@@ -99,8 +102,9 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     fun draw(c: Canvas, dt: Float, now: Long, x: Float, playing: Boolean, party: Boolean, glass: (Canvas) -> Unit) {
         val k = if (tinted) 1 - exp(-2.5f * dt) else 1f
         tinted = true
-        one = towards(leadNow, lead, k)
-        two = towards(secondNow, second, k)
+        // the colours of the cover, made bright enough to be read on dark glass
+        one = towards(leadNow, CoverColours.readable(lead), k)
+        two = towards(secondNow, CoverColours.readable(second), k)
         drawControls(c, dt, now, x, playing, party)
         drawPanel(c, dt, glass)
         drawBubble(c, dt, now, glass)
@@ -113,6 +117,8 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     private var spot = PLAY
     private val grow = FloatArray(5)
     private var partyShow = 0f
+    /** something made of glass is on the screen */
+    val glassy get() = open || slide > 0.01f || say > 0.01f || Ticks.now() < sayUntil
     val controls get() = until > Ticks.now()
     /** how much of the buttons is seen */
     val controlsShow get() = shown
@@ -179,7 +185,7 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         text.typeface = bold
         val wide = text.measureText(saying) + h * 0.115f
         // beside the settings when they are open, never over their title
-        val right = w - h * (0.055f + 0.68f * ease(slide))
+        val right = w - h * 0.055f - (w * 0.32f + h * 0.02f) * ease(slide)
         val top = h * 0.05f - (1 - a) * h * 0.02f
         val tall = h * 0.072f
         pane(c, right - wide, top, right, top + tall, tall / 2, a, glass)
@@ -196,12 +202,17 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         c.save()
         c.clipPath(clip)
         glass(c)
-        c.drawColor(0x8C0E0A10.toInt())
+        c.drawColor(0x730E0A10)
+        // light caught by the upper edge of the glass
+        fill.shader = LinearGradient(0f, t, 0f, t + (b - t) * 0.3f, 0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        fill.alpha = 255
+        c.drawRect(l, t, r, b, fill)
+        fill.shader = null
         c.restore()
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = h * 0.0014f
         fill.color = Color.WHITE
-        fill.alpha = 38
+        fill.alpha = 54
         c.drawRoundRect(l, t, r, b, round, round, fill)
         fill.style = Paint.Style.FILL
         if (layer) c.restore()
@@ -220,6 +231,10 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     private var light = Float.NaN
     private var lightTall = 0f
     private val knobs = HashMap<String, Float>()
+    private var unfolded = 0f
+    private var card = 0
+    private val rise = FloatArray(3)
+    private val glow = FloatArray(3)
     val open get() = pages.isNotEmpty()
 
     fun openPage(p: Page) {
@@ -257,15 +272,26 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
     }
 
     fun key(code: Int, first: Boolean) {
+        val cards = rows.getOrNull(mark)?.cards
+        val was = mark
         when (code) {
+            // from right to left, as they are read
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (cards != null) card = (card + 1).coerceAtMost(cards.lastIndex)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cards != null) card = (card - 1).coerceAtLeast(0)
             KeyEvent.KEYCODE_DPAD_DOWN -> ((mark + 1)..rows.lastIndex).firstOrNull { rows[it].act != null }?.let { mark = it }
             KeyEvent.KEYCODE_DPAD_UP -> (mark - 1 downTo 0).firstOrNull { rows[it].act != null }?.let { mark = it }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (first) { rows.getOrNull(mark)?.act?.invoke(); refresh() }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (first) {
+                if (cards != null) cards[card].pick() else rows.getOrNull(mark)?.act?.invoke()
+                refresh()
+            }
         }
+        // arriving at the cards, the chosen one is first
+        if (mark != was) rows[mark].cards?.let { l -> card = l.indexOfFirst { it.chosen }.coerceAtLeast(0) }
     }
 
     private fun tall(r: Row) = h * when {
-        r.header -> 0.053f
+        r.cards != null -> 0.212f * ease(unfolded)
+        r.header -> 0.062f
         r.note != null -> 0.088f
         else -> 0.062f
     }
@@ -276,14 +302,15 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         turn = near(turn, 1f, 9f, dt)
         c.drawColor(Color.argb((95 * slide).toInt(), 0, 0, 0))
         val gap = h * 0.035f
-        val wide = h * 0.66f
+        val wide = w * 0.32f
         val right = w - gap + (1 - slide) * (wide + gap * 2)
         val left = right - wide
         val top = gap
         val bottom = h - gap
         pane(c, left, top, right, bottom, h * 0.032f, 1f, glass)
-        val edge = right - h * 0.035f
-        val begin = left + h * 0.035f
+        val edge = right - h * 0.032f
+        val begin = left + h * 0.032f
+        unfolded = near(unfolded, if (rows.any { it.cards != null && it.unfold }) 1f else 0f, 8f, dt)
         val a = ease(turn)
         write(c, title, edge, top + h * 0.072f, h * 0.04f, a, true, Paint.Align.RIGHT, wide * 0.85f)
         val listTop = top + h * 0.098f
@@ -305,9 +332,10 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         c.translate((1 - a) * h * 0.02f, listTop - scroll)
         if (rows.getOrNull(mark)?.act != null) {
             fill.color = Color.WHITE
-            fill.alpha = (36 * a).toInt()
-            val s = h * 0.016f
-            c.drawRoundRect(left + s, light + h * 0.003f, right - s, light + lightTall - h * 0.003f, h * 0.018f, h * 0.018f, fill)
+            // the cards show by themselves which one is chosen
+            fill.alpha = ((if (rows[mark].cards != null) 0 else 66) * a).toInt()
+            val s = h * 0.013f
+            c.drawRoundRect(left + s, light + h * 0.002f, right - s, light + lightTall - h * 0.002f, h * 0.02f, h * 0.02f, fill)
         }
         y = 0f
         val whole = a
@@ -317,10 +345,16 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
             // a row that leaves the glass fades instead of being cut
             val at = mid - scroll
             val a = whole * ease((at / t - 0.1f) / 0.4f) * ease(((room - at) / t - 0.1f) / 0.4f)
-            if (r.header) {
-                write(c, r.title, edge, y + t * 0.78f, h * 0.0205f, 0.5f * a, true, Paint.Align.RIGHT, wide)
+            if (r.cards != null) {
+                if (unfolded > 0.01f) drawCards(c, r.cards, left + h * 0.022f, right - h * 0.022f, y, a * ease((unfolded - 0.25f) / 0.75f), i == mark, dt)
+            } else if (r.header) {
+                write(c, r.title, edge, y + t * 0.76f, h * 0.0255f, 0.82f * a, true, Paint.Align.RIGHT, wide)
             } else {
                 val hot = i == mark
+                c.save()
+                // the chosen row comes a little closer
+                val near = if (hot) 1f - (abs(light - y) / t).coerceIn(0f, 1f) else 0f
+                c.scale(1 + 0.02f * near, 1 + 0.02f * near, (left + right) / 2, mid)
                 val b = a * if (hot || r.act == null) 1f else 0.86f
                 val spark = r.icon == R.drawable.i_spark
                 if (r.icon != 0) drawIcon(c, r.icon, edge - h * 0.016f, mid, h * if (spark) 0.034f else 0.029f, Color.WHITE, if (spark && r.on == true) a else b * 0.8f, spark && r.on == true)
@@ -334,10 +368,64 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
                 write(c, r.title, tx, line, h * 0.027f, b, hot, Paint.Align.RIGHT, tx - end)
                 r.note?.let { write(c, it, tx, mid + h * 0.0265f, h * 0.0195f, 0.58f * a, false, Paint.Align.RIGHT, tx - end) }
                 r.value?.let { write(c, it, begin, mid + h * 0.0085f, h * 0.0225f, 0.6f * a, false, Paint.Align.LEFT, (tx - need - h * 0.02f - begin).coerceAtLeast(h * 0.05f)) }
+                c.restore()
             }
             y += t
         }
         c.restore()
+    }
+
+    private val artPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawCards(c: Canvas, cards: List<Card>, left: Float, right: Float, y: Float, a: Float, here: Boolean, dt: Float) {
+        val gap = h * 0.012f
+        val cw = (right - left - gap * (cards.size - 1)) / cards.size
+        val top = y + h * 0.008f
+        val ch = h * 0.19f
+        val round = h * 0.022f
+        cards.forEachIndexed { i, k ->
+            rise[i] = near(rise[i], if (here && i == card) 1f else 0f, 13f, dt)
+            glow[i] = near(glow[i], if (k.chosen) 1f else 0f, 9f, dt)
+            val r = right - i * (cw + gap)
+            val l = r - cw
+            val cx = (l + r) / 2
+            val cy = top + ch / 2
+            c.save()
+            c.scale(1 + 0.03f * rise[i], 1 + 0.03f * rise[i], cx, cy)
+            if (glow[i] > 0.01f) {
+                // a soft halo in the colours of the cover
+                fill.shader = LinearGradient(r, top, l, top + ch, one, two, Shader.TileMode.CLAMP)
+                for (n in 5 downTo 1) {
+                    val g = n * h * 0.0022f
+                    fill.alpha = (30 * a * glow[i]).toInt()
+                    c.drawRoundRect(l - g, top - g, r + g, top + ch + g, round + g, round + g, fill)
+                }
+                fill.alpha = (96 * a * glow[i]).toInt()
+                c.drawRoundRect(l, top, r, top + ch, round, round, fill)
+                fill.shader = null
+            }
+            fill.color = Color.WHITE
+            fill.alpha = ((20 + 50 * rise[i]) * a).toInt()
+            c.drawRoundRect(l, top, r, top + ch, round, round, fill)
+            if (glow[i] > 0.01f) {
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = h * 0.0022f
+                fill.alpha = (235 * a * glow[i]).toInt()
+                c.drawRoundRect(l, top, r, top + ch, round, round, fill)
+                fill.style = Paint.Style.FILL
+            }
+            val quiet = a * (0.72f + 0.28f * maxOf(rise[i], glow[i]))
+            val size = h * 0.1f
+            val art = k.art
+            if (art != null) {
+                artPaint.alpha = (255 * quiet).toInt()
+                rect.set(cx - size / 2, top + h * 0.012f, cx + size / 2, top + h * 0.012f + size)
+                c.drawBitmap(art, null, rect, artPaint)
+            } else drawIcon(c, k.icon, cx, top + h * 0.06f, h * 0.05f, Color.WHITE, quiet)
+            write(c, k.title, cx, top + h * 0.142f, h * 0.0255f, quiet, true, Paint.Align.CENTER, cw - gap)
+            write(c, k.note, cx, top + h * 0.17f, h * 0.0178f, 0.72f * quiet, false, Paint.Align.CENTER, cw - gap / 2)
+            c.restore()
+        }
     }
 
     private fun drawSwitch(c: Canvas, r: Row, x: Float, y: Float, a: Float, dt: Float) {
@@ -351,7 +439,7 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         c.drawRoundRect(x, y - th / 2, x + tw, y + th / 2, th / 2, th / 2, fill)
         if (k > 0f) {
             // the colours of the song
-            fill.shader = LinearGradient(x + tw, y, x, y, lighter(one), lighter(two), Shader.TileMode.CLAMP)
+            fill.shader = LinearGradient(x + tw, y, x, y, one, two, Shader.TileMode.CLAMP)
             fill.alpha = (255 * a * k).toInt()
             c.drawRoundRect(x, y - th / 2, x + tw, y + th / 2, th / 2, th / 2, fill)
             fill.shader = null

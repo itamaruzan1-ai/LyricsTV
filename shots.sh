@@ -50,8 +50,9 @@ sleep 8
 K --longpress 23; sleep 1.5; adb exec-out screencap -p > shots/15-bubble.png
 K --longpress 23; sleep 5
 K 82; sleep 2.5; adb exec-out screencap -p > shots/16-settings-song.png
-K 20; sleep 0.5; K 23; sleep 1; K 20; K 20; sleep 1; K 23; sleep 2; adb exec-out screencap -p > shots/17-who.png
-K 4; sleep 1; for i in 1 2 3 4 5 6; do K 20; done; sleep 1.5; adb exec-out screencap -p > shots/18-settings-end.png
+K 20; sleep 2; adb exec-out screencap -p > shots/17-cards.png
+K 21; sleep 0.7; K 23; sleep 2; adb exec-out screencap -p > shots/18-wild.png
+K 19; sleep 0.5; K 23; sleep 2; K 23; sleep 1; for i in 1 2 3 4 5; do K 20; done; sleep 1.5; adb exec-out screencap -p > shots/18b-down.png
 wait
 adb pull /sdcard/ui.mp4 shots/ui.mp4
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log2.txt

@@ -46,7 +46,13 @@
     <string name="set_sync_reset">איפוס תזמון</string>
     <string name="set_source">מקור המילים</string>
     <string name="party">חגיגה בחדר</string>
-    <string name="party_note">התאמת התאורה לצבעי עטיפת השיר</string>
+    <string name="party_note">האור בחדר בצבעי העטיפה</string>
+    <string name="rhythm_calm">רגוע</string>
+    <string name="rhythm_calm_note">מעברים רכים</string>
+    <string name="rhythm_beat">קצבי</string>
+    <string name="rhythm_beat_note">לפי הקצב</string>
+    <string name="rhythm_wild">טירוף</string>
+    <string name="rhythm_wild_note">מעברים מהירים</string>
     <string name="party_end">כשהמוזיקה נגמרת</string>
     <string name="end_before">חזרה למצב הקודם</string>
     <string name="end_off">כיבוי האורות</string>

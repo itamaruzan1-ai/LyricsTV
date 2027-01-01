@@ -40,7 +40,7 @@ class StageView(ctx: Context) : View(ctx) {
     /** general corrections: word-timed and line-timed lyrics are made differently */
     var offsetWord = 0L
     var offsetLine = 0L
-    var deviceName = "חדר- איתמר"
+    var deviceName = ""
 
     private var w = 1f
     private var h = 1f
@@ -228,8 +228,13 @@ class StageView(ctx: Context) : View(ctx) {
         if (idle > 0.002f) drawIdle(c, idle)
         drawBars(c, pos, dt)
         drawToast(c, now, dt)
-        scene?.cover?.colours?.let { over.lead = it.first; over.second = it.second }
-        over.draw(c, dt, now, w * (0.5f - 0.265f * ease(scene?.split ?: 0f)), playing, party) { ground(it, glow) }
+        scene?.cover?.let {
+            // a grey cover gives silver
+            over.lead = it.colours?.get(0) ?: 0xFFE2DDD8.toInt()
+            over.second = it.colours?.get(1) ?: 0xFFA8A29E.toInt()
+        }
+        if (over.glassy) fog(glow, pos, dt) else fogAge = -1f
+        over.draw(c, dt, now, w * (0.5f - 0.265f * ease(scene?.split ?: 0f)), playing, party) { g -> if (fogAge < 0) ground(g, glow) else behindGlass(g) }
 
         postInvalidateOnAnimation()
     }
@@ -239,7 +244,69 @@ class StageView(ctx: Context) : View(ctx) {
     /** the lights of the room follow the music */
     var party = false
 
-    /** Only the colours. Drawn a second time inside glass, where it looks like a blur of the screen. */
+    // ---------- what is seen through glass ----------
+
+    private val fogs = Array(2) { Bitmap.createBitmap(FOG_W, FOG_H, Bitmap.Config.ARGB_8888) }
+    private val tiny by lazy { Bitmap.createBitmap(FOG_W * 2, FOG_H * 2, Bitmap.Config.ARGB_8888) }
+    private var fogTop = 0
+    private var fogAge = -1f
+    private var fogReady: IntArray? = null
+    private var fogBusy = false
+    private val fogPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /**
+     * The real screen, cover and words included, deep out of focus: a tiny copy is drawn five
+     * times a second and blurred on another thread, and one copy melts into the next.
+     */
+    private fun fog(glow: Boolean, pos: Long, dt: Float) {
+        fogReady?.let {
+            fogReady = null
+            fogTop = 1 - fogTop
+            fogs[fogTop].setPixels(it, 0, FOG_W, 0, 0, FOG_W, FOG_H)
+            if (fogAge < 0) fogs[1 - fogTop].setPixels(it, 0, FOG_W, 0, 0, FOG_W, FOG_H)
+            fogAge = 0f
+        }
+        if (fogAge >= 0) fogAge += dt
+        if (fogBusy || fogAge in 0f..FOG_EVERY) return
+        fogBusy = true
+        val s = scene
+        val c = Canvas(tiny)
+        c.scale(tiny.width / w, tiny.height / h)
+        ground(c, glow)
+        if (s != null && entering == null) {
+            drawCover(c, 0f)
+            drawSong(c, s, pos + shift(s), 0f, false)
+        }
+        if (idle > 0.002f) drawIdle(c, idle)
+        work.execute {
+            runCatching {
+                val n = FOG_W * FOG_H
+                val px = IntArray(n)
+                Bitmap.createScaledBitmap(tiny, FOG_W, FOG_H, true).getPixels(px, 0, FOG_W, 0, 0, FOG_W, FOG_H)
+                val rgb = Array(3) { k -> Melt.blur(FloatArray(n) { (px[it] shr (16 - 8 * k) and 255).toFloat() }, FOG_W, FOG_H, 4f) }
+                for (i in 0 until n) {
+                    val grey = (rgb[0][i] + rgb[1][i] + rgb[2][i]) / 3
+                    // glass makes colours a little richer
+                    fun v(k: Int) = (grey + (rgb[k][i] - grey) * 1.35f).toInt().coerceIn(0, 255)
+                    px[i] = Color.rgb(v(0), v(1), v(2))
+                }
+                post { fogReady = px; fogBusy = false }
+            }.onFailure { post { fogBusy = false } }
+        }
+    }
+
+    private fun behindGlass(c: Canvas) {
+        rect.set(0f, 0f, w, h)
+        fogPaint.alpha = 255
+        c.drawBitmap(fogs[1 - fogTop], null, rect, fogPaint)
+        fogPaint.alpha = (255 * (fogAge / FOG_EVERY).coerceIn(0f, 1f)).toInt()
+        c.drawBitmap(fogs[fogTop], null, rect, fogPaint)
+    }
+
+    /** the illustrator's pictures of the three rhythms, if they are in the app */
+    val rhythms by lazy { listOf("party_slow", "party_beat", "party_wild").map { asset(it) } }
+
+    /** Only the colours, which are soft already. */
     private fun ground(c: Canvas, glow: Boolean) {
         c.drawColor(Color.BLACK)
         if (glow) drawGlow(c)
@@ -1095,6 +1162,9 @@ class StageView(ctx: Context) : View(ctx) {
 
     private companion object {
         const val MESH = 14
+        const val FOG_W = 96
+        const val FOG_H = 54
+        const val FOG_EVERY = 0.2f
         private val work = Executors.newFixedThreadPool(3) { r ->
             Thread({
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
