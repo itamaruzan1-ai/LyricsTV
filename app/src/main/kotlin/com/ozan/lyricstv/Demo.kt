@@ -56,7 +56,8 @@ class Demo(stage: StageView) : Source {
 
     private val hebrew = Track("בדיקה בעברית", "להקת הדגמה", "אלבום הדגמה", 60_000).apply {
         cover = cover(0xFFFF6A3D.toInt(), 0xFF5A1FD0.toInt())
-        lyrics = Lyrics(listOf(
+    }
+    private val hebrewWords = Lyrics(listOf(
             line(1500, "הבוקר מתחיל עם צליל קטן", 500),
             line(4200, "ואור ראשון נכנס דרך החלון", 500, backing = line(5200, "(לאט לאט)", 500)),
             line(7600, "אני שר לך שיר ארוך מאוד שלא נכנס בשורה אחת על המסך", 330),
@@ -65,8 +66,6 @@ class Demo(stage: StageView) : Source {
             line(26_500, "Test line with English words", 450),
             line(29_500, "שורה אחרונה להיום", 600),
         ), "Demo", 90)
-        searched = true
-    }
     private val english = Track("Second Demo Song With a Fairly Long Name", "Demo Artist", "Demo", 40_000).apply {
         cover = cover(0xFF00C2B8.toInt(), 0xFF0B2A8A.toInt())
         lyrics = Lyrics(listOf(
@@ -90,6 +89,7 @@ class Demo(stage: StageView) : Source {
             val now = SystemClock.elapsedRealtime()
             val age = now - born - 7000
             if (step == 0 && age > 4000) { step = 1; play(hebrew, 60) }
+            if (step == 1 && age > 6200 && hebrew.lyrics == null) { hebrew.lyrics = hebrewWords; hebrew.searched = true }
             if (step == 1 && age > 38_000) { step = 2; play(english, 40) }
             if (step == 2 && age > 46_500 && track === english) play(sister, 40)
             if (step == 2 && age > 50_000) { step = 3; play(bare, 40) }

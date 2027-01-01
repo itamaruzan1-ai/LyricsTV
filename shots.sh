@@ -13,11 +13,13 @@ shot() { # seconds after start, name
   while [ $(( ($(date +%s%N) - S) / 100000000 )) -lt $(( $1 * 10 )) ]; do sleep 0.1; done
   adb exec-out screencap -p > shots/$2.png
 }
+(adb shell screenrecord --size 1280x720 --bit-rate 12000000 --time-limit 19 /sdcard/in.mp4) &
 shot 3 00-opening
 shot 9 01-waiting
 shot 13 02-first-line
 shot 16 03-backing
 shot 20 04-long-line
+wait; adb pull /sdcard/in.mp4 shots/entrance.mp4
 shot 24 05-long-note
 shot 30 06-solo
 shot 36 07-after-solo

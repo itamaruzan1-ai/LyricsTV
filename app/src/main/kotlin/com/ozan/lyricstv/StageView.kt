@@ -173,12 +173,16 @@ class StageView(ctx: Context) : View(ctx) {
             // the new song takes over from where the old one stood, so nothing jumps
             val split = scene?.split ?: 0f
             val colours = scene?.cover
+            val first = scene == null && idle > 0.6f
             scene = track?.let { Scene(it) }?.also { it.split = split; it.oldCover = colours }
+            // coming from the waiting screen: the logo's lines will turn into the lyrics
+            entering = if (first) scene else null
+            turn = 0f
         }
 
         c.drawColor(Color.BLACK)
         idle = near(idle, if (scene == null) 1f else 0f, 3.5f, dt)
-        if (idle > 0.002f) drawBackdrop(c, idleBlur, 1f)
+        if (idle > 0.002f || scene?.let { it.oldCover == null && (it.cover == null || it.coverMix < 1f || it.show < 0.99f) } != false) drawGlow(c)
 
         leaving?.let {
             it.show = near(it.show, 0f, 4.5f, dt)
@@ -204,9 +208,10 @@ class StageView(ctx: Context) : View(ctx) {
         leaving?.let { drawSong(c, it, pos + shift(it), dt, true) }
         scene?.let { drawSong(c, it, pos + shift(it), dt, false) }
         if (idle > 0.002f) drawIdle(c, idle)
+        drawBars(c, pos, dt)
         drawToast(c, now, dt)
 
-        if (scene == null && leaving == null && idle >= 1f && noteShow == 0f) postInvalidateDelayed(33) else postInvalidateOnAnimation()
+        postInvalidateOnAnimation()
     }
 
     private fun shift(s: Scene) = s.track.offsetMs + if (s.built?.wordSync == true) offsetWord else offsetLine
@@ -231,21 +236,46 @@ class StageView(ctx: Context) : View(ctx) {
         }
         s.lyricsShow = near(s.lyricsShow, if (s.items.isEmpty()) 0f else 1f, 2.6f, dt)
         val waiting = s.items.isEmpty() && !s.track.searched && s.age < 2.5f
-        if (!waiting) s.split = near(s.split, if (s.items.isEmpty()) 0f else 1f, 3.4f, dt)
+        val hopeful = s === entering && !s.track.searched
+        if (!waiting || hopeful) s.split = near(s.split, if (s.items.isEmpty() && !hopeful) 0f else 1f, 3.4f, dt)
         if (s.track.searched && s.items.isEmpty()) s.searchedAge += dt
     }
 
     // ---------- background ----------
 
-    /** The illustrator's sunset, already tiny and soft. */
-    private val idleBlur: Bitmap by lazy { asset("sunset")!! }
-
     private fun backdrop(c: Canvas, s: Scene, alpha: Float) {
         val a = ease(alpha)
-        val o = s.oldCover
-        // before the cover arrives, or without one, the app's own colours
-        drawBackdrop(c, o?.blur ?: idleBlur, if (o != null || s.cover == null || s.coverMix < 1f) a else 0f)
+        s.oldCover?.let { drawBackdrop(c, it.blur, a) }
         s.cover?.let { drawBackdrop(c, it.blur, a * s.coverMix) }
+    }
+
+    /** One soft spot of light; five of them in the sunset colours drift through each other. */
+    private val spot: Bitmap by lazy {
+        val n = 160
+        val b = Bitmap.createBitmap(n, n, Bitmap.Config.ALPHA_8)
+        val p = Paint().apply {
+            val steps = FloatArray(9) { it / 8f }
+            val cols = IntArray(9) { val d = 1 - it / 8f; Color.argb((255 * d * d * (3 - 2 * d)).toInt(), 0, 0, 0) }
+            shader = android.graphics.RadialGradient(n / 2f, n / 2f, n / 2f, cols, steps, Shader.TileMode.CLAMP)
+        }
+        Canvas(b).drawRect(0f, 0f, n.toFloat(), n.toFloat(), p)
+        b
+    }
+    private val spotPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val spotColours = intArrayOf(0xFFC8622F.toInt(), 0xFF8E1F3C.toInt(), 0xFF35406B.toInt(), 0xFF7A2A63.toInt(), 0xFFA8432F.toInt())
+
+    private fun drawGlow(c: Canvas) {
+        c.drawColor(0xFF2A1018.toInt())
+        for (i in spotColours.indices) {
+            val t = time * (0.16f + 0.028f * i)
+            val x = w * (0.5f + 0.44f * sin(t + i * 1.9f))
+            val y = h * (0.5f + 0.46f * sin(t * 0.77f + i * 2.6f + 1f))
+            val size = w * (0.5f + 0.09f * sin(t * 0.6f + i))
+            spotPaint.color = spotColours[i]
+            spotPaint.alpha = 215
+            rect.set(x - size, y - size, x + size, y + size)
+            c.drawBitmap(spot, null, rect, spotPaint)
+        }
     }
 
     private fun drawBackdrop(c: Canvas, b: Bitmap, alpha: Float) {
@@ -443,12 +473,13 @@ class StageView(ctx: Context) : View(ctx) {
         }
         val anchor = h * 0.3f
         val base = items[active].top
-        val intro = ease(s.lyricsShow)
+        val fresh = s === entering
+        val intro = if (fresh) ease((turn - 0.42f) / 0.5f) else ease(s.lyricsShow)
         for (i in items.indices) {
             val it = items[i]
             if (!out) {
                 val target = anchor + it.top - base
-                if (it.y.isNaN()) it.y = target + h * 0.12f + (i - active).coerceIn(0, 8) * h * 0.035f
+                if (it.y.isNaN()) it.y = if (fresh) target else target + h * 0.12f + (i - active).coerceIn(0, 8) * h * 0.035f
                 // lines further down follow a little later, like a wave
                 val lag = (i - active).coerceIn(0, 7)
                 it.y = if (abs(it.y - target) > h * 1.6f) target else near(it.y, target, 9.5f - lag * 0.85f, dt)
@@ -609,10 +640,7 @@ class StageView(ctx: Context) : View(ctx) {
     private var idleLast = 0f
     private var idleTime = 0f
 
-    /**
-     * The logo, alive: the middle line is drawn first, the others and the name follow. Every
-     * few seconds the light walks through the lines, the way it walks through lyrics.
-     */
+    /** The name stands still; only the lines beside it live. */
     private fun drawIdle(c: Canvas, a: Float) {
         val e = ease(a)
         idleAge = if (a < idleLast) 9f else idleAge + (time - idleTime).coerceIn(0f, 0.1f)
@@ -621,25 +649,7 @@ class StageView(ctx: Context) : View(ctx) {
         idleLast = a
         val k = h * 0.3f / 500f
         val x = w / 2 - 800f * k
-        val y = h * 0.4f - 245f * k - (1 - e) * h * 0.05f + sin(time * 0.8f) * h * 0.004f
-        val beat = (idleAge - 4f).coerceAtLeast(0f) % 7f
-        for (i in 0..2) {
-            val l = lines[i]
-            val come = ease((idleAge - if (i == 1) 0.15f else 0.75f) / if (i == 1) 0.7f else 0.25f)
-            // middle, then bottom, then top, then back to the middle
-            val lit = if (idleAge < 4f) (if (i == 1) 1f else 0f) else when (i) {
-                1 -> 1 - ease(beat / 0.5f) + ease((beat - 2.4f) / 0.5f)
-                2 -> ease(beat / 0.5f) - ease((beat - 1.2f) / 0.5f)
-                else -> ease((beat - 1.2f) / 0.5f) - ease((beat - 2.4f) / 0.5f)
-            }
-            val grow = if (i == 1) come else 1f
-            val r = (l[3] - l[1]) / 2 * k
-            val right = x + l[2] * k
-            val left = (right - 2 * r) - ((l[2] - l[0]) * k - 2 * r) * grow
-            fill.alpha = (255 * e * come * (0.35f + 0.65f * lit)).toInt().coerceIn(0, 255)
-            c.drawRoundRect(left, y + l[1] * k, right, y + l[3] * k, r, r, fill)
-        }
-        fill.alpha = 255
+        val y = h * 0.4f - 245f * k
         val named = ease((idleAge - 0.7f) / 0.6f) * e
         artLogo?.let {
             picture.alpha = (255 * named).toInt()
@@ -650,6 +660,108 @@ class StageView(ctx: Context) : View(ctx) {
         val help = ease((idleAge - 1.3f) / 0.8f) * e
         howTo(c, h * 0.72f, help)
         label(c, "\u2068$deviceName\u2069", w / 2, h * 0.772f, h * 0.034f, help, true)
+    }
+
+    private class Bar {
+        var left = 0f
+        var right = 0f
+        var y = 0f
+        var r = 0f
+        var a = 0f
+        var lit = 0f
+    }
+
+    private val bars = Array(3) { Bar() }
+    private var entering: Scene? = null
+    /** 0 = the three lines, 1 = words */
+    private var turn = 0f
+
+    /** A slow equalizer: every line has its own two rhythms. 0..1 */
+    private fun sway(i: Int): Float {
+        val p = floatArrayOf(0.93f, 0.61f, 1.17f)[i]
+        return 0.5f + 0.32f * sin(time * p + i * 2.1f) + 0.18f * sin(time * p * 1.83f + i * 4.4f)
+    }
+
+    /**
+     * The three lines of the logo. While waiting they stretch and shrink and a light passes
+     * between them. When music starts they fly to the place of the lyrics, wait there for the
+     * words to load, take the size of the first three lines and dissolve into them.
+     */
+    private fun drawBars(c: Canvas, pos: Long, dt: Float) {
+        val s = entering
+        if (s == null && scene != null) return
+        // the light glides top - middle - bottom and back, without jumps
+        val at = 1f - 1.05f * sin((time - 1f) * 0.62f) * ease((idleAge - 2.5f) / 2f)
+        val pane = (w * 0.46f).toInt().toFloat()
+        val px = w * 0.475f
+        val ready = s != null && s.items.isNotEmpty()
+        val none = s != null && !ready && s.track.searched
+        if (ready && (s?.age ?: 0f) > 0.9f) turn = (turn + dt / 1.25f).coerceAtMost(1f)
+        val next = if (ready) s!!.items.filter { it.main != null && it.end > pos }.take(3) else emptyList()
+        for (i in 0..2) {
+            val b = bars[i]
+            val lit = exp(-(at - i) * (at - i) / 0.22f)
+            if (s == null) {
+                val k = h * 0.3f / 500f
+                val x = w / 2 - 800f * k
+                val y = h * 0.4f - 245f * k
+                val l = lines[i]
+                val come = ease((idleAge - if (i == 1) 0.15f else 0.75f) / if (i == 1) 0.8f else 0.4f)
+                // never longer than the space before the name
+                val low = floatArrayOf(0.72f, 0.74f, 0.7f)[i]
+                val high = floatArrayOf(1.26f, 1.05f, 1.5f)[i]
+                val live = ease((idleAge - 1.6f) / 2f)
+                val len = 1f + (low + (high - low) * sway(i) - 1f) * live
+                b.r = (l[3] - l[1]) / 2 * k
+                b.right = x + l[2] * k
+                b.left = b.right - 2 * b.r - ((l[2] - l[0]) * k * len - 2 * b.r) * if (i == 1) come else 1f
+                b.y = y + (l[1] + l[3]) / 2 * k
+                b.a = ease(idle) * come
+                b.lit = lit
+            } else {
+                val it = next.getOrNull(i)
+                val rate = 5.2f - i * 0.7f
+                val row = it?.main
+                if (row != null && !it.y.isNaN()) {
+                    val k = 0.94f + 0.06f * it.glow
+                    val pivot = if (it.rtl) row.width.toFloat() else 0f
+                    val top = it.y + row.height / 2f * (1 - k)
+                    b.left = near(b.left, px + pivot + (row.getLineLeft(0) - pivot) * k, rate + 3, dt)
+                    b.right = near(b.right, px + pivot + (row.getLineRight(0) - pivot) * k, rate + 3, dt)
+                    b.y = near(b.y, top + (row.getLineTop(0) + row.getLineBottom(0)) / 2f * k, rate + 3, dt)
+                    b.r = near(b.r, lyricPaint.textSize * 0.36f, rate, dt)
+                    b.a = near(b.a, 1f, 6f, dt)
+                    b.lit = near(b.lit, if (i == 0) 0.55f else 0f, 4f, dt)
+                } else {
+                    // waiting for the words, in their place
+                    val rtl = s.track.title.any { ch -> ch in '\u05D0'..'\u05EA' }
+                    val len = pane * (floatArrayOf(0.66f, 0.84f, 0.48f)[i] + 0.12f * (sway(i) - 0.5f))
+                    b.left = near(b.left, if (rtl) px + pane - len else px, rate, dt)
+                    b.right = near(b.right, if (rtl) px + pane else px + len, rate, dt)
+                    b.y = near(b.y, h * (0.335f + 0.105f * i), rate, dt)
+                    b.r = near(b.r, h * 0.017f, rate, dt)
+                    b.a = near(b.a, if (none || ready) 0f else 1f, 5f, dt)
+                    b.lit = near(b.lit, lit, 5f, dt)
+                }
+            }
+            // each line gives way to its words, one after the other
+            val melt = if (ready) 1 - ease((turn - 0.34f - i * 0.07f) / 0.46f) else 1f
+            paintBar(c, b, b.a * melt)
+        }
+        if (s != null && (turn >= 1f || none && bars.all { it.a < 0.01f })) entering = null
+    }
+
+    private fun paintBar(c: Canvas, b: Bar, a: Float) {
+        if (a <= 0.003f) return
+        // a soft white halo around the lit line
+        if (b.lit > 0.03f) for (n in 7 downTo 1) {
+            val g = n * n * h * 0.00062f
+            fill.alpha = (255 * a * b.lit * 0.021f * (8 - n) / 4f).toInt().coerceIn(0, 255)
+            c.drawRoundRect(b.left - g, b.y - b.r - g, b.right + g, b.y + b.r + g, b.r + g, b.r + g, fill)
+        }
+        fill.alpha = (255 * a * (0.34f + 0.66f * b.lit)).toInt().coerceIn(0, 255)
+        c.drawRoundRect(b.left, b.y - b.r, b.right, b.y + b.r, b.r, b.r, fill)
+        fill.alpha = 255
     }
 
     private val airplay by lazy { context.getDrawable(R.drawable.airplay)!! }
@@ -670,7 +782,24 @@ class StageView(ctx: Context) : View(ctx) {
         c.drawText(before, right - one / 2, y, textPaint)
         right -= one + gap
         val mid = y - h * 0.0105f
-        airplay.setBounds((right - icon).toInt(), (mid - icon / 2).toInt(), right.toInt(), (mid + icon / 2).toInt())
+        // every few seconds one quiet pulse, as if it is listening for the phone
+        val beat = (time % 3.8f) / 1.5f
+        val cx = right - icon / 2
+        if (beat < 1f) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = h * 0.0022f
+            for (d in 0..1) {
+                val f = ((beat - d * 0.18f) / 0.82f).coerceIn(0f, 1f)
+                val open = 1 - (1 - f) * (1 - f)
+                fill.alpha = (255 * a * 0.5f * (1 - f) * ease(f * 6)).toInt().coerceIn(0, 255)
+                c.drawCircle(cx, mid, icon * (0.52f + 0.62f * open), fill)
+            }
+            fill.style = Paint.Style.FILL
+            fill.alpha = 255
+        }
+        val push = 1f + 0.07f * if (beat < 0.5f) sin(beat * 2 * PI.toFloat()).coerceAtLeast(0f) else 0f
+        val half = icon / 2 * push
+        airplay.setBounds((cx - half).toInt(), (mid - half).toInt(), (cx + half).toInt(), (mid + half).toInt())
         airplay.alpha = (255 * a).toInt()
         airplay.draw(c)
         right -= icon + gap
