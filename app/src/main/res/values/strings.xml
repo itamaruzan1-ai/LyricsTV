@@ -9,6 +9,8 @@
     <string name="set_name">שם ב-AirPlay: %1$s</string>
     <string name="set_auto_on">פתיחה אוטומטית כשמתחילה מוזיקה: פועל</string>
     <string name="set_auto_off">פתיחה אוטומטית כשמתחילה מוזיקה: כבוי</string>
+    <string name="set_boot_on">פתיחת המסך כשהסטרימר נדלק: פועל</string>
+    <string name="set_boot_off">פתיחת המסך כשהסטרימר נדלק: כבוי</string>
     <string name="set_overlay">הרשאה לפתיחה אוטומטית</string>
     <string name="set_overlay_on">הרשאה לפתיחה אוטומטית: פעילה</string>
     <string name="overlay_title">לפתוח לבד כשמתחילה מוזיקה?</string>

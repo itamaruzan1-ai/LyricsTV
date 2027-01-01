@@ -166,9 +166,11 @@ class MainActivity : Activity() {
 
     private fun settings() {
         val auto = prefs.getBoolean(Settings.AUTO_OPEN, true)
+        val boot = prefs.getBoolean(Settings.BOOT_OPEN, false)
         val rows = arrayOf(
             getString(R.string.set_name, Settings.name(prefs)),
             getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
+            getString(if (boot) R.string.set_boot_on else R.string.set_boot_off),
             getString(if (android.provider.Settings.canDrawOverlays(this)) R.string.set_overlay_on else R.string.set_overlay),
             getString(R.string.set_sync_all),
             getString(R.string.set_sync_reset),
@@ -178,9 +180,10 @@ class MainActivity : Activity() {
             when (i) {
                 0 -> rename()
                 1 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
-                2 -> overlay()
-                3 -> forAll()
-                4 -> resetAll()
+                2 -> { prefs.edit().putBoolean(Settings.BOOT_OPEN, !boot).apply(); settings() }
+                3 -> overlay()
+                4 -> forAll()
+                5 -> resetAll()
             }
         }.show()
     }

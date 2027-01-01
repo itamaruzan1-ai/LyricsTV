@@ -83,7 +83,7 @@ class Demo(stage: StageView) : Source {
     private val tick = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
-            val age = now - born
+            val age = now - born - 7000
             if (step == 0 && age > 4000) { step = 1; play(hebrew, 60) }
             if (step == 1 && age > 38_000) { step = 2; play(english, 40) }
             if (step == 2 && age > 50_000) { step = 3; play(bare, 40) }

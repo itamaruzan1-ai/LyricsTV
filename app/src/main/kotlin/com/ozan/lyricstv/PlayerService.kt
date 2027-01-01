@@ -102,6 +102,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     override fun onCreate() {
         super.onCreate()
         dacp = Dacp(this)
+        getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
         registerReceiver(dreams, IntentFilter(Intent.ACTION_DREAMING_STARTED).apply { addAction(Intent.ACTION_DREAMING_STOPPED) })
         repo = LyricsRepo(cacheDir)
         val nm = getSystemService(NotificationManager::class.java)
@@ -118,6 +119,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, notification())
+        if (servedOn == null) servedOn = getSystemService(android.net.ConnectivityManager::class.java).activeNetwork
         try {
             startServer()
         } catch (e: LinkageError) {
@@ -193,6 +195,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
     override fun onDestroy() {
         unregisterReceiver(dreams)
+        getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         stopServer()
         dacp.release()
         session.release()
@@ -361,6 +364,21 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         main.post { offer(t) }
     }
 
+    private var servedOn: android.net.Network? = null
+
+    /** After a restart the Wi-Fi comes up later than the app: announce it again once it is there. */
+    private val networks = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            main.post {
+                if (connections > 0) return@post
+                if (network != servedOn || !running) {
+                    servedOn = network
+                    try { restart() } catch (e: LinkageError) { Log.w(TAG, "restart", e) }
+                }
+            }
+        }
+    }
+
     private fun online(): Boolean {
         val cm = getSystemService(android.net.ConnectivityManager::class.java)
         return cm.getNetworkCapabilities(cm.activeNetwork ?: return false)
@@ -450,15 +468,21 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { PlayerService.start(ctx) }
+        // after a restart of the streamer, and after an update of the app
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        runCatching { PlayerService.start(ctx) }
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED && Settings.of(ctx).getBoolean(Settings.BOOT_OPEN, false)) runCatching {
+            ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }
 
 object Settings {
     const val AUTO_OPEN = "auto_open"
+    const val BOOT_OPEN = "boot_open"
     const val OFFSET_WORD = "offset_word"
     const val OFFSET_LINE = "offset_line"
     const val NAME = "name"
     fun of(ctx: Context): android.content.SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "מתנגן"
+    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "חדר- איתמר"
 }

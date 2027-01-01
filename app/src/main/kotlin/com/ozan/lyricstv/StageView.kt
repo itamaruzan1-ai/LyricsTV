@@ -30,7 +30,7 @@ class StageView(ctx: Context) : View(ctx) {
     /** general corrections: word-timed and line-timed lyrics are made differently */
     var offsetWord = 0L
     var offsetLine = 0L
-    var deviceName = "מתנגן"
+    var deviceName = "חדר- איתמר"
 
     private var w = 1f
     private var h = 1f
@@ -276,8 +276,8 @@ class StageView(ctx: Context) : View(ctx) {
         else if (s.searchedAge > 0.4f && !out) {
             val k = ease((s.searchedAge - 0.4f) * 2) * ease((8f - s.searchedAge) / 1.2f) * a
             if (k > 0.003f) {
-                if (s.track.offline) artOffline?.let { drawArt(c, it, w * 0.84f, h * 0.4f, h * 0.11f, 0f, k * 0.8f) }
-                label(c, context.getString(if (s.track.offline) R.string.offline else R.string.no_lyrics), w * 0.84f, h * 0.52f, h * 0.028f, 0.65f * k, false)
+                if (s.track.offline) artOffline?.let { drawArt(c, it, w / 2, h * 0.882f, h * 0.055f, 0f, k * 0.8f) }
+                label(c, context.getString(if (s.track.offline) R.string.offline else R.string.no_lyrics), w / 2, h * 0.945f, h * 0.028f, 0.65f * k, false)
             }
         }
     }
