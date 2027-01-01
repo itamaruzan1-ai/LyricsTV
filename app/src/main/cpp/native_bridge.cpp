@@ -436,3 +436,12 @@ Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioLevel(
     if (!ctx || !ctx->cb_ctx.audio_engine) return 0.f;
     return audio_engine_level(ctx->cb_ctx.audio_engine);
 }
+
+extern "C"
+JNIEXPORT jfloat JNICALL
+Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioBass(
+        JNIEnv *env, jobject thiz, jlong handle) {
+    server_ctx_t *ctx = (server_ctx_t *)(intptr_t)handle;
+    if (!ctx || !ctx->cb_ctx.audio_engine) return 0.f;
+    return audio_engine_bass(ctx->cb_ctx.audio_engine);
+}

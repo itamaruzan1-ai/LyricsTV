@@ -155,6 +155,11 @@ struct AudioEngine {
         return lk.owns_lock() && mOutput && mOutputActive ? mOutput->level() : 0.f;
     }
 
+    float bass() {
+        std::unique_lock<std::mutex> lk(mRebuildLock, std::try_to_lock);
+        return lk.owns_lock() && mOutput && mOutputActive ? mOutput->bass() : 0.f;
+    }
+
     // touches decoder: must not run concurrently with stop()
     void decode(const uint8_t *data, size_t len, int ct, int64_t ptsNs) {
         if (!mTimeline) return;
@@ -295,6 +300,8 @@ void audio_engine_pause(AudioEngine *engine) {
 void audio_engine_note_rtp(AudioEngine *engine, uint32_t rtp, int64_t pts_ns) {
     if (engine) engine->noteRtp(rtp, pts_ns);
 }
+
+float audio_engine_bass(AudioEngine *engine) { return engine ? engine->bass() : 0.f; }
 
 float audio_engine_level(AudioEngine *engine) { return engine ? engine->level() : 0.f; }
 

@@ -213,6 +213,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
     // ---------- the clock ----------
 
+    private val tracker = BeatTracker()
     private var fast = 0f
     private var slow = 0f
 
@@ -221,6 +222,11 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
             val h = handle
             if (h == 0L) return
             party.update(track, connections > 0 && clock.playing)
+            if (connections > 0 && party.listening) {
+                val now = SystemClock.elapsedRealtime()
+                if (!clock.playing) tracker.reset()
+                else if (tracker.tick(NativeBridge.nativeServerAudioBass(h), now)) party.beat(tracker.strength, now)
+            }
             if (connections > 0) {
                 val now = SystemClock.elapsedRealtime()
                 val switched = clock.tick(NativeBridge.nativeServerAudioPlayhead(h), now)
@@ -516,5 +522,5 @@ object Settings {
     const val OFFSET_LINE = "offset_line"
     const val NAME = "name"
     fun of(ctx: Context): android.content.SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() } ?: "חדר- איתמר"
+    fun name(p: android.content.SharedPreferences) = p.getString(NAME, null)?.takeIf { it.isNotBlank() && it != "חדר- איתמר" } ?: "החדר של איתמר"
 }

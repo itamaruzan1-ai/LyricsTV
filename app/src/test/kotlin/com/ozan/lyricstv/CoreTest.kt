@@ -167,4 +167,34 @@ class CoreTest {
         repeat(200) { m.draw(out, cols, 40f, 342f, 40f, 15f, 0.5f, 1f, 0.4f) }
         println("melt: ${(System.nanoTime() - t) / 200 / 1000} us per ${cols * rows} points")
     }
+
+    /** Kicks over a bass line; the beats have to fall on the kicks, a little early. */
+    @Test fun theBeatIsFound() {
+        for (bpm in intArrayOf(75, 92, 110, 128, 150)) {
+            val t = BeatTracker(90)
+            val step = 60_000.0 / bpm
+            val noise = java.util.Random(7)
+            val beats = mutableListOf<Long>()
+            var now = 5_000L
+            while (now < 35_000) {
+                val since = (now - 5000) % step
+                val off = (now - 5000 + step / 2) % step
+                // a kick, a softer bass note between the kicks, and noise
+                val v = 0.30 * Math.exp(-since / 70) + 0.10 * Math.exp(-off / 90) + 0.03 + 0.02 * noise.nextDouble()
+                if (t.tick(v.toFloat(), now)) beats += now
+                now += 14 + noise.nextInt(6)
+            }
+            val late = beats.filter { it > 17_000 }
+            val wanted = 18_000 / step
+            val hits = late.count { b -> val d = (b + 90 - 5000) % step; minOf(d, step - d) < 50 }
+            println("beat: $bpm bpm, period ${t.period}, ${late.size} beats of ${wanted.toInt()}, $hits on time")
+            assertTrue("$bpm: ${late.size} of $wanted", late.size > wanted * 0.9 && late.size < wanted * 1.1)
+            assertTrue("$bpm: $hits of ${late.size}", hits > late.size * 0.85)
+        }
+        // silence and a steady hum have no beat
+        val t = BeatTracker()
+        var n = 0
+        for (ms in 0L..20_000L step 16) if (t.tick(0.1f, ms)) n++
+        assertTrue("$n", n < 3)
+    }
 }

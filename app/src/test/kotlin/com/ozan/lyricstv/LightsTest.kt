@@ -41,8 +41,28 @@ class LightsTest {
         assertEquals(0, v.size % 4)
         val last = v.takeLast(4)
         assertTrue(last[3] in 1..100)
-        lamp["bg_bright"] = last[3].toString()
-        if (last[1] == 2) { lamp["bg_lmode"] = "2"; lamp["bg_ct"] = last[2].toString() } else { lamp["bg_lmode"] = "1"; lamp["bg_rgb"] = last[2].toString() }
+        // like the real lamp: after a flow it shows one thing and goes on reporting another
+        shown = last[2] to last[3]
+    }
+
+    @Volatile private var shown = 0 to 0
+    private val fast = Collections.synchronizedList(mutableListOf<JSONObject>())
+
+    private fun plain(o: JSONObject): Boolean {
+        val p = o.getJSONArray("params")
+        when (o.getString("method")) {
+            "bg_start_cf" -> flow(p.getString(2))
+            "bg_set_rgb" -> { lamp["bg_lmode"] = "1"; lamp["bg_rgb"] = p.get(0).toString(); shown = p.getInt(0) to shown.second }
+            "bg_set_ct_abx" -> { lamp["bg_lmode"] = "2"; lamp["bg_ct"] = p.get(0).toString() }
+            "bg_set_bright" -> { lamp["bg_bright"] = p.get(0).toString(); shown = shown.first to p.getInt(0) }
+            else -> return false
+        }
+        return true
+    }
+
+    /** "music mode": the lamp calls the app back */
+    private fun callBack(host: String, port: Int) = thread(isDaemon = true) {
+        runCatching { Socket(host, port).use { c -> c.getInputStream().bufferedReader().forEachLine { val o = JSONObject(it); fast += o; plain(o) } } }
     }
 
     private val yee = Fake { o ->
@@ -50,10 +70,10 @@ class LightsTest {
         var r: Any = JSONArray(listOf("ok"))
         when (o.getString("method")) {
             "get_prop" -> r = JSONArray((0 until p.length()).map { lamp[p.getString(it)] ?: "" })
-            "bg_start_cf" -> flow(p.getString(2))
+            "set_music" -> if (p.getInt(0) == 1) callBack(p.getString(1), p.getInt(2))
             "bg_set_scene" -> { lamp["bg_power"] = "on"; flow(p.getString(3)) }
             "bg_set_power" -> lamp["bg_power"] = p.getString(0)
-            else -> throw AssertionError(o.toString())
+            else -> if (!plain(o)) throw AssertionError(o.toString())
         }
         listOf(JSONObject("""{"method":"props","params":{"x":"1"}}"""), JSONObject().put("id", o.get("id")).put("result", r))
     }
@@ -108,7 +128,7 @@ class LightsTest {
         wait("strip") { led["1"] == 1 && led["4"] == 500 && led["5"] == 225 && savedB?.contains("ours") == true }
         // the ring keeps the brightness it had, and gets everything in one command
         assertEquals("35", lamp["bg_bright"])
-        assertEquals(1, yee.heard.count { it.getString("method") != "get_prop" })
+        assertEquals(1, yee.heard.count { it.getString("method") == "bg_start_cf" })
         // the strip went there step by step
         assertTrue(cozy.heard.count { it.getInt("cmd") == 3 } >= 2)
         a.paint(1, CoverColours.WARM.rgb, CoverColours.WARM.bright)
@@ -117,7 +137,7 @@ class LightsTest {
         wait("ring back") { lamp["bg_rgb"] == "255" && lamp["bg_bright"] == "35" && savedA == null }
         wait("strip back") { led["1"] == 0 && led["5"] == 120 && led["6"] == 900 && led["4"] == 800 && savedB == null }
         // the main light was never touched
-        assertTrue(yee.heard.all { it.getString("method").let { m -> m == "get_prop" || m.startsWith("bg_") } })
+        assertTrue(yee.heard.all { it.getString("method").let { m -> m == "get_prop" || m == "set_music" || m.startsWith("bg_") } })
         assertEquals("on", lamp["main_power"])
         a.close(); b.close()
     }
@@ -191,5 +211,55 @@ class LightsTest {
         wait("looked for it") { sought > 0 }
         a.close()
         assertFalse(sought == 0)
+    }
+
+    @Test fun theBeatMovesBothLightsAndNeverTurnsThemOff() {
+        var saved: String? = null
+        led["1"] = 1
+        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
+        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 250)
+        a.paint(1, 0xFF4000, null, least = 40); b.paint(1, 0x0040FF, null)
+        wait("painted") { saved?.contains("ours") == true }
+        Thread.sleep(1000)
+        for (i in 0 until 12) {
+            val c = if (i / 4 % 2 == 0) 0xFF4000 else 0x00FF40
+            a.beat(1, c, 1f, 0.6f, 200); b.beat(1, c, 1f, 0.6f, 200)
+            Thread.sleep(250)
+        }
+        assertTrue("fast line used: ${fast.size}", fast.size >= 9)
+        assertEquals(24, shown.second)
+        assertTrue(fast.filter { it.getString("method") == "bg_start_cf" }.all { it.getJSONArray("params").getString(2).split(",").chunked(4).all { s -> s[3].toInt() >= 20 } })
+        assertTrue(cozy.heard.filter { it.getInt("cmd") == 3 }.all { it.getJSONObject("msg").getJSONObject("data").getInt("1") == 1 })
+        // a hand on the lamp in the middle of the beat
+        lamp["bg_rgb"] = "${0xFFFFFF}"
+        Thread.sleep(1200)
+        a.beat(1, 0xFF4000, 1f, 0.6f, 200)
+        wait("let go") { saved == null }
+        a.beat(1, 0x00FF40, 1f, 0.6f, 200)
+        a.end()
+        Thread.sleep(500)
+        assertEquals("${0xFFFFFF}", lamp["bg_rgb"])
+        b.end()
+        wait("strip back") { led["5"] == 120 && led["4"] == 800 && led["1"] == 1 }
+        a.close(); b.close()
+    }
+
+    @Test fun afterTheBeatTheRoomComesBack() {
+        var saved: String? = null
+        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
+        a.paint(1, 0xFF4000, null)
+        wait("painted") { saved?.contains("ours") == true }
+        for (c in intArrayOf(0x00FF40, 0xFF4000, 0x00FF40)) { a.beat(1, c, 1f, 1f, 200); Thread.sleep(200) }
+        a.end()
+        wait("back") { lamp["bg_rgb"] == "255" && lamp["bg_bright"] == "35" && saved == null }
+        a.close()
+    }
+
+    @Test fun switchesStayReadable() {
+        for (c in intArrayOf(0x101010, 0x200030, 0x0000FF, 0x600000, 0x808080, 0xFFFFFF, 0xFFFF00)) {
+            val v = CoverColours.readable(c)
+            val l = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (s, k) -> k * Math.pow((v shr s and 255) / 255.0, 2.2) }
+            assertTrue("$c $l", l in 0.22..0.6)
+        }
     }
 }

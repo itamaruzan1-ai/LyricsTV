@@ -23,7 +23,10 @@ object CoverColours {
      * The leading colour and the second one, or null for a grey cover. Every pixel votes for
      * its hue, by how vivid it is; the second colour has to be clearly another one.
      */
-    fun pick(px: IntArray): Pair<Int, Int>? {
+    fun pick(px: IntArray): Pair<Int, Int>? = palette(px)?.let { it[0] to it[1] }
+
+    /** Two to five colours of the cover, the leading one first. */
+    fun palette(px: IntArray): IntArray? {
         val votes = FloatArray(BINS)
         val sat = FloatArray(BINS)
         var vivid = 0
@@ -53,13 +56,36 @@ object CoverColours {
             // printed colours look washed out as light, so they get more saturation
             return rgb(hue, (s / all * 1.2f + 0.12f).coerceIn(0.6f, 1f))
         }
-        val first = smooth.indices.maxBy { smooth[it] }
-        val second = smooth.indices.filter { i -> val d = abs(i - first); min(d, BINS - d) * 360 / BINS >= 45 }.maxBy { smooth[it] }
-        val lead = colour(first)
-        if (smooth[second] >= smooth[first] * 0.1f) return lead to colour(second)
+        val taken = mutableListOf(smooth.indices.maxBy { smooth[it] })
+        val least = smooth[taken[0]] * 0.1f
+        while (taken.size < 5) {
+            val apart = smooth.indices.filter { i -> taken.all { val d = abs(i - it); min(d, BINS - d) * 360 / BINS >= 45 } }
+            val b = apart.maxByOrNull { smooth[it] } ?: break
+            if (smooth[b] < least) break
+            taken += b
+        }
+        val out = taken.map { colour(it) }
+        if (out.size > 1) return out.toIntArray()
         // one single colour: the second light shows a softer shade of it
-        val (h, s, _) = hsv(lead)
-        return lead to rgb(h, s * 0.72f)
+        val (h, s, _) = hsv(out[0])
+        return intArrayOf(out[0], rgb(h, s * 0.72f))
+    }
+
+    /** Two warm whites, for covers without colour. Mixed from colours: the strip has no white of its own. */
+    val WHITES = intArrayOf(0xFFB066, 0xFFC68C)
+
+    private fun light(c: Int): Float {
+        fun f(s: Int) = Math.pow((c shr s and 255) / 255.0, 2.2).toFloat()
+        return 0.2126f * f(16) + 0.7152f * f(8) + 0.0722f * f(0)
+    }
+
+    /** The same hue, as bright as is needed to be seen from the sofa on dark glass, under a white knob. */
+    fun readable(c: Int): Int {
+        var v = c and 0xFFFFFF
+        var n = 0
+        while (light(v) < 0.24f && n++ < 20) v = mix(v, 0xFFFFFF, 0.08f)
+        while (light(v) > 0.55f && n++ < 40) v = mix(v, 0, 0.05f)
+        return v or (255 shl 24)
     }
 
     private const val BINS = 24
@@ -119,6 +145,9 @@ class LineClient(host: String, port: Int, private val idKey: String, connectMs: 
         throw IOException("no answer")
     }
 
+    /** our own address, as the lamp sees it */
+    val here: String get() = socket.localAddress.hostAddress!!
+
     override fun close() { runCatching { socket.close() } }
 }
 
@@ -135,6 +164,18 @@ interface RoomLight {
     fun level(s: JSONObject): Int?
     fun shows(s: JSONObject, g: Glow): Boolean
     fun alike(a: JSONObject, b: JSONObject): Boolean
+    /** Says the same values once more in plain words, so that the light also reports them. */
+    fun settle(g: Glow) {}
+
+    // --- following the beat ---
+    /** How the light is now, if it is time to look again. */
+    fun peek(): JSONObject?
+    /** Still on, and in the colour we gave it? The brightness moves all the time and does not count. */
+    fun keeps(s: JSONObject, rgb: Int): Boolean
+    /** One beat: to another colour when [change], otherwise up to [high] and softly down to [low] in [ms]. */
+    fun beat(rgb: Int, high: Int, low: Int, ms: Int, change: Boolean, stop: () -> Boolean)
+    /** The beat is over; ordinary commands follow. */
+    fun calm()
 }
 
 private fun near(a: Int, b: Int, by: Int) = abs(a - b) <= by
@@ -147,7 +188,7 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
     private fun <T> talk(f: (LineClient) -> T): T = LineClient(host(), port, "id").use(f)
 
     private fun LineClient.call(method: String, vararg p: Any): JSONArray {
-        check(method == "get_prop" || method.startsWith("bg_"))
+        check(method == "get_prop" || method == "set_music" || method.startsWith("bg_"))
         val a = ask(JSONObject().put("id", ids++).put("method", method).put("params", JSONArray(p.toList())))
         a.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
         return a.optJSONArray("result") ?: JSONArray()
@@ -155,7 +196,9 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
 
     private var ids = 1
 
-    override fun read(): JSONObject = talk { c ->
+    override fun read(): JSONObject = talk { look(it) }
+
+    private fun look(c: LineClient): JSONObject {
         val v = c.call("get_prop", *PROPS)
         if (v.length() != PROPS.size) throw IOException("get_prop")
         val p = PROPS.indices.associate { PROPS[it] to v.get(it).toString() }
@@ -167,7 +210,7 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
             .put("rgb", rgb)
         if (mode == "2") p["bg_ct"]?.toIntOrNull()?.takeIf { it > 0 }?.let { o.put("ct", it) }
         if (p["bg_flowing"] == "1") o.put("flow", p["bg_flow_params"].orEmpty())
-        o
+        return o
     }
 
     override fun paint(now: JSONObject, to: Glow, ms: Int, stop: () -> Boolean) = talk { c ->
@@ -188,23 +231,107 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
         Unit
     }
 
-    override fun off(saved: JSONObject, ms: Int) = talk { c ->
-        c.call("bg_set_power", "off", "smooth", ms)
-        Unit
+    override fun off(saved: JSONObject, ms: Int) {
+        talk { c -> c.call("bg_set_power", "off", "smooth", ms) }
+        Thread.sleep(ms + 200L)
     }
 
-    override fun restore(saved: JSONObject, ms: Int) = talk { c ->
+    /** After a glide the lamp goes on reporting its old colour until it is told plainly; nothing is seen. */
+    override fun settle(g: Glow) { plain("bg_set_rgb", g.rgb, g.bright) }
+
+    private fun plain(how: String, value: Int, bright: Int) {
+        talk { c ->
+            c.call(how, value, "sudden", 0)
+            c.call("bg_set_bright", bright, "sudden", 0)
+        }
+    }
+
+    // --- the beat ---
+
+    private var live: Socket? = null
+    private var liveFailed = 0L
+    private var side: LineClient? = null
+    private var asked = 0
+    private var peeked = 0L
+    private var slowAt = 0L
+
+    private fun clock() = System.nanoTime() / 1_000_000
+
+    /** An ordinary connection beside the fast one. The lamp counts 60 questions on each, so it is renewed. */
+    private fun side(): LineClient {
+        side?.let { if (asked < 50) { asked++; return it }; it.close() }
+        asked = 1
+        return LineClient(host(), port, "id").also { side = it }
+    }
+
+    /**
+     * "Music mode": the lamp calls us back, and on that line it takes commands without a limit.
+     * Null if it will not; then the beat is followed at the ordinary pace.
+     */
+    private fun live(): Socket? {
+        live?.let { return it }
+        if (liveFailed != 0L && clock() - liveFailed < 60_000) return null
+        return try {
+            java.net.ServerSocket(0, 1).use { door ->
+                door.soTimeout = 2000
+                val c = side()
+                c.call("set_music", 1, c.here, door.localPort)
+                door.accept().also { it.tcpNoDelay = true; live = it }
+            }
+        } catch (e: IOException) {
+            liveFailed = clock()
+            null
+        }
+    }
+
+    override fun peek(): JSONObject? {
+        if (clock() - peeked < 1100) return null
+        peeked = clock()
+        return look(side())
+    }
+
+    override fun keeps(s: JSONObject, rgb: Int) = s.getBoolean("on") && (s.has("flow") || !s.has("ct") && close(s.getInt("rgb"), rgb))
+
+    override fun beat(rgb: Int, high: Int, low: Int, ms: Int, change: Boolean, stop: () -> Boolean) {
+        val fast = live()
+        if (fast == null) {
+            // about one command in a second is all it takes
+            if (!change && clock() - slowAt < 2200 || clock() - slowAt < 1100) return
+            slowAt = clock()
+            side().call("bg_set_rgb", rgb, "smooth", 500)
+            return
+        }
+        val o = JSONObject().put("id", ids++)
+        // a colour goes in plain words, a pulse as one command that rises and falls; never off
+        if (change) o.put("method", "bg_set_rgb").put("params", JSONArray(listOf(rgb, "smooth", 260)))
+        else o.put("method", "bg_start_cf").put("params", JSONArray(listOf(2, 1, "${(ms / 4).coerceAtLeast(60)},1,$rgb,$high,${ms * 3 / 4},1,$rgb,$low")))
+        fast.getOutputStream().apply { write((o.toString() + "\r\n").toByteArray()); flush() }
+    }
+
+    override fun calm() {
+        if (live != null) {
+            runCatching { side().call("set_music", 0) }
+            runCatching { live?.close() }
+            live = null
+        }
+        side?.close()
+        side = null
+    }
+
+    override fun restore(saved: JSONObject, ms: Int) {
+        // it was dark: straight back to dark, without showing another colour on the way
+        if (!saved.getBoolean("on")) return off(saved, ms)
         val bright = saved.getInt("bright")
         val flow = saved.optString("flow").split(",").map { it.trim() }
-        val colour = if (saved.has("ct")) "2,${saved.getInt("ct")}" else "1,${saved.getInt("rgb")}"
-        when {
-            // it was dark: straight back to dark, without showing another colour on the way
-            !saved.getBoolean("on") -> c.call("bg_set_power", "off", "smooth", ms)
-            flow.size >= 6 && flow.size % 4 == 2 && flow.all { it.toIntOrNull() != null } ->
-                c.call("bg_start_cf", flow[0].toInt(), flow[1].toInt(), flow.drop(2).joinToString(","))
-            else -> c.call("bg_start_cf", 1, 1, "$ms,$colour,$bright")
+        if (flow.size >= 6 && flow.size % 4 == 2 && flow.all { it.toIntOrNull() != null }) {
+            talk { c -> c.call("bg_start_cf", flow[0].toInt(), flow[1].toInt(), flow.drop(2).joinToString(",")) }
+            return
         }
-        Unit
+        val white = saved.has("ct")
+        val value = saved.getInt(if (white) "ct" else "rgb")
+        talk { c -> c.call("bg_start_cf", 1, 1, "$ms,${if (white) 2 else 1},$value,$bright") }
+        Thread.sleep(ms + 200L)
+        plain(if (white) "bg_set_ct_abx" else "bg_set_rgb", value, bright)
     }
 
     override fun level(s: JSONObject) = if (s.getBoolean("on")) s.getInt("bright") else null
@@ -316,6 +443,31 @@ class TvStrip(private val host: () -> String, private val port: Int = PORT) : Ro
     }
 
     override fun level(s: JSONObject) = if (s.on()) (s.optInt("4", 500) / 10).coerceIn(1, 100) else null
+
+    // --- the beat ---
+
+    private var side: LineClient? = null
+    private fun side() = side ?: LineClient(host(), port, "sn").also { side = it }
+
+    /** It has no limit on questions, so it is asked before every step. */
+    override fun peek(): JSONObject? =
+        side().call(2, JSONObject().put("attr", JSONArray(listOf(0)))).optJSONObject("data")?.takeIf { it.has("1") }
+
+    override fun keeps(s: JSONObject, rgb: Int): Boolean {
+        val want = colour(rgb, 50)
+        return s.on() && s.optInt("2") == 0 && s.coloured() && near(s.getInt("6"), want.getInt("6"), 60) &&
+            (want.getInt("6") < 60 || hue(s.getInt("5"), want.getInt("5")))
+    }
+
+    override fun beat(rgb: Int, high: Int, low: Int, ms: Int, change: Boolean, stop: () -> Boolean) {
+        val c = side()
+        c.set(colour(rgb, high))
+        if (low == high) return
+        Thread.sleep((ms * 2 / 5).toLong().coerceIn(60, 220))
+        if (!stop()) c.set(colour(rgb, low))
+    }
+
+    override fun calm() { side?.close(); side = null }
 
     private fun hue(a: Int, b: Int) = abs(a - b).let { min(it, 360 - it) <= 5 }
 

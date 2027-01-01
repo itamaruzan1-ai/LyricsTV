@@ -49,6 +49,7 @@ object NativeBridge {
     // sender RTP timestamp being heard right now, -1 = unknown
     external fun nativeServerAudioPlayhead(handle: Long): Long
     external fun nativeServerAudioLevel(handle: Long): Float
+    external fun nativeServerAudioBass(handle: Long): Float
     // fills direct buffer with packed debug snapshot; false if audio isn't running
     external fun nativeServerAudioDebug(handle: Long, buf: java.nio.ByteBuffer): Boolean
 }

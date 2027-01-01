@@ -48,6 +48,7 @@ int64_t audio_engine_playhead(AudioEngine *engine);
 
 /* LyricsTV: current loudness, 0..1 */
 float audio_engine_level(AudioEngine *engine);
+float audio_engine_bass(AudioEngine *engine);
 
 /* refresh + copy packed debug struct into dst; false if engine NULL or dstLen too small */
 bool audio_engine_get_debug(AudioEngine *engine, void *dst, size_t dstLen);

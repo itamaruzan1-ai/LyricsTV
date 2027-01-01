@@ -3,6 +3,7 @@
 
 #include <oboe/Oboe.h>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -38,6 +39,19 @@ public:
         for (size_t i = 0; i < total; i += 4) sum += out[i] < 0 ? -(int32_t)out[i] : out[i];
         if (total) mLevel.store((float)sum * 4 / total / 32768.f, std::memory_order_relaxed);
 
+        // and the strength of the low notes alone (two soft filters at about 130 Hz)
+        if (numFrames > 0) {
+            float e = 0;
+            for (int32_t i = 0; i < numFrames; i++) {
+                const float v = (mChannels > 1 ? (out[i * mChannels] + out[i * mChannels + 1]) * 0.5f : out[i]) / 32768.f;
+                mLow1 += (v - mLow1) * 0.0184f;
+                mLow2 += (mLow1 - mLow2) * 0.0184f;
+                e += mLow2 * mLow2;
+            }
+            const float b = std::sqrt(e / numFrames);
+            if (b > mBass.load(std::memory_order_relaxed)) mBass.store(b, std::memory_order_relaxed);
+        }
+
         const float gain = mClientGain.load(std::memory_order_relaxed);
         if (gain < 1.0f) {
             const size_t n = (size_t)numFrames * mChannels;
@@ -56,6 +70,8 @@ private:
     const int mChannels;
     std::atomic<float> mClientGain{1.0f};
     std::atomic<float> mLevel{0.0f};
+    std::atomic<float> mBass{0.0f};
+    float mLow1 = 0, mLow2 = 0;  // audio callback only
     std::weak_ptr<AudioOutput> mOwner;
 };
 
@@ -109,6 +125,9 @@ public:
     void setClientGain(float g) { mCallbacks->setClientGain(g); }
 
     float level() const { return mCallbacks->mLevel.load(std::memory_order_relaxed); }
+
+    // the strongest since the last question, 0 = nothing played meanwhile
+    float bass() { return mCallbacks->mBass.exchange(0.f, std::memory_order_relaxed); }
 
     // LyricsTV: smoothed time from handing a frame to the system until it is heard
     double latencyMs() {
