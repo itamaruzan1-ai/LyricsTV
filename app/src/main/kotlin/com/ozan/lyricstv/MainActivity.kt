@@ -181,6 +181,7 @@ class MainActivity : Activity() {
             getString(if (android.provider.Settings.canDrawOverlays(this)) R.string.set_overlay_on else R.string.set_overlay),
             getString(R.string.set_sync_all),
             getString(R.string.set_sync_reset),
+            getString(if (service?.party?.on == true) R.string.set_party_on else R.string.set_party_off),
             getString(R.string.set_source, service?.track?.lyrics?.let { it.source + getString(if (it.wordSync) R.string.by_word else R.string.by_line) + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
         )
         AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
@@ -192,6 +193,7 @@ class MainActivity : Activity() {
                 4 -> overlay()
                 5 -> forAll()
                 6 -> resetAll()
+                7 -> party()
             }
         }.show()
     }
@@ -220,6 +222,41 @@ class MainActivity : Activity() {
                 devices.setLocked(false)
                 stage.toast(getString(R.string.lock_open))
             }.show()
+    }
+
+    /** Lights in the room follow the covers. Chosen on every TV apart, and off until someone turns it on. */
+    private fun party() {
+        val p = service?.party ?: return
+        if (p.on) {
+            p.turn(false)
+            stage.toast(getString(R.string.party_off))
+            return
+        }
+        val wait = AlertDialog.Builder(this).setTitle(R.string.party).setMessage(R.string.party_search).setNegativeButton(R.string.cancel, null).show()
+        Thread {
+            val found = runCatching { Seeker.all() }.getOrDefault(emptyList())
+            runOnUiThread {
+                // closed meanwhile: changed their mind
+                if (!wait.isShowing || isDestroyed) return@runOnUiThread
+                wait.dismiss()
+                val many = p.adopt(found)
+                if (many.isEmpty()) ready(p, found.any { it.ceiling }, found.any { !it.ceiling })
+                else AlertDialog.Builder(this).setTitle(R.string.party_which)
+                    .setItems(many.map { "CozyLife ${it.id.takeLast(4)} (${it.host})" }.toTypedArray()) { _, i ->
+                        p.choose(many[i])
+                        ready(p, found.any { it.ceiling }, true)
+                    }.show()
+            }
+        }.start()
+    }
+
+    private fun ready(p: Party, ceiling: Boolean, strip: Boolean) {
+        if (!ceiling && !strip) {
+            AlertDialog.Builder(this).setTitle(R.string.party).setMessage(R.string.party_none).setPositiveButton(R.string.close, null).show()
+            return
+        }
+        p.turn(true)
+        stage.toast(getString(if (ceiling && strip) R.string.party_both else if (ceiling) R.string.party_ceiling else R.string.party_strip))
     }
 
     private fun rename() {

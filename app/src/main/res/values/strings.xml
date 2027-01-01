@@ -33,6 +33,16 @@
     <string name="by_line">, שורה שורה</string>
     <string name="set_sync_reset">איפוס תזמון המילים</string>
     <string name="set_source">מקור המילים: %1$s</string>
+    <string name="party">חגיגה בחדר</string>
+    <string name="set_party_on">חגיגה בחדר: פועל</string>
+    <string name="set_party_off">חגיגה בחדר: כבוי</string>
+    <string name="party_search">מחפש את האורות ברשת הביתית. זה לוקח עד חצי דקה.</string>
+    <string name="party_which">איזה אור נמצא מאחורי הטלוויזיה?</string>
+    <string name="party_none">לא נמצאו אורות ברשת. בדקו שהם מחוברים לחשמל, ושהאפשרות LAN Control פעילה באפליקציית Yeelight.</string>
+    <string name="party_both">חגיגה בחדר: התקרה והטלוויזיה מחוברות</string>
+    <string name="party_ceiling">חגיגה בחדר: רק מנורת התקרה נמצאה</string>
+    <string name="party_strip">חגיגה בחדר: רק האור מאחורי הטלוויזיה נמצא</string>
+    <string name="party_off">חגיגה בחדר: כבוי</string>
     <string name="rename">השם שמופיע באייפון</string>
     <string name="save">שמירה</string>
     <string name="cancel">ביטול</string>

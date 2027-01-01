@@ -73,6 +73,8 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     private lateinit var dacp: Dacp
     lateinit var devices: Devices
         private set
+    lateinit var party: Party
+        private set
     private var opened = false
     private lateinit var repo: LyricsRepo
     private lateinit var session: MediaSessionCompat
@@ -109,6 +111,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         registerReceiver(dreams, IntentFilter(Intent.ACTION_DREAMING_STARTED).apply { addAction(Intent.ACTION_DREAMING_STOPPED) })
         repo = LyricsRepo(cacheDir)
         devices = Devices(Settings.of(this))
+        party = Party(Settings.of(this))
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
         session = MediaSessionCompat(this, "LyricsTV").apply {
@@ -202,6 +205,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         stopServer()
         dacp.release()
+        party.close()
         session.release()
         scope.cancel()
         super.onDestroy()
@@ -216,6 +220,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         override fun run() {
             val h = handle
             if (h == 0L) return
+            party.update(track, connections > 0 && clock.playing)
             if (connections > 0) {
                 val now = SystemClock.elapsedRealtime()
                 val switched = clock.tick(NativeBridge.nativeServerAudioPlayhead(h), now)
