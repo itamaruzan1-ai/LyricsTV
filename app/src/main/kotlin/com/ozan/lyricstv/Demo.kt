@@ -34,12 +34,14 @@ class Demo(stage: StageView) : Source {
         return Artwork.prepare(bmp, 800)
     }
 
-    private fun line(start: Long, text: String, step: Long = 420, words: Boolean = true, backing: LyricLine? = null): LyricLine {
+    private fun line(start: Long, text: String, step: Long = 420, words: Boolean = true, backing: LyricLine? = null, last: Long = step): LyricLine {
         var at = start
         var from = 0
-        val list = text.split(" ").map { s ->
-            val w = Word(at, at + step, from, from + s.length)
-            at += step
+        val all = text.split(" ")
+        val list = all.mapIndexed { i, s ->
+            val d = if (i == all.lastIndex) last else step
+            val w = Word(at, at + d, from, from + s.length)
+            at += d
             from += s.length + 1
             w
         }
@@ -60,10 +62,10 @@ class Demo(stage: StageView) : Source {
             line(1500, "הבוקר מתחיל עם צליל קטן", 500),
             line(4200, "ואור ראשון נכנס דרך החלון", 500, backing = line(5200, "(לאט לאט)", 500)),
             line(7600, "אני שר לך שיר ארוך מאוד שלא נכנס בשורה אחת על המסך", 330),
-            line(12_600, "והלב עונה בקצב", 900),
+            line(12_600, "והלב עונה בקצב", 1700),
             line(23_500, "אחרי הסולו חוזרים לשיר", 500),
-            line(26_500, "Test line with English words", 450),
-            line(29_500, "שורה אחרונה להיום", 600),
+            line(26_500, "Girl, why can't you wait?", 380, last = 1700),
+            line(30_500, "שורה אחרונה להיום", 600),
         ), "Demo", 90)
     private val english = Track("Second Demo Song With a Fairly Long Name", "Demo Artist", "Demo", 40_000).apply {
         cover = cover(0xFF00C2B8.toInt(), 0xFF0B2A8A.toInt())

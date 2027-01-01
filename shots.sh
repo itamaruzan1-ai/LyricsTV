@@ -28,6 +28,12 @@ shot 62 10-no-lyrics
 shot 76 11-paused
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log.txt
 adb shell dumpsys gfxinfo com.ozan.lyricstv | head -40 >> shots/log.txt
+# held words, slowly
+adb shell am force-stop com.ozan.lyricstv
+(sleep 92; adb shell screenrecord --size 1280x720 --bit-rate 8000000 --time-limit 80 /sdcard/held.mp4) &
+adb shell am start -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 4
+wait
+adb pull /sdcard/held.mp4 shots/held.mp4
 # the entrance, seven times slower, to be sped up again into a smooth film
 adb shell am force-stop com.ozan.lyricstv
 (sleep 1; adb shell am start -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 7) &

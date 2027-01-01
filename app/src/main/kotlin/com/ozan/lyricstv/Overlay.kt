@@ -400,12 +400,12 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
                     fill.alpha = (30 * a * glow[i]).toInt()
                     c.drawRoundRect(l - g, top - g, r + g, top + ch + g, round + g, round + g, fill)
                 }
-                fill.alpha = (96 * a * glow[i]).toInt()
+                fill.alpha = (84 * a * glow[i]).toInt()
                 c.drawRoundRect(l, top, r, top + ch, round, round, fill)
                 fill.shader = null
             }
             fill.color = Color.WHITE
-            fill.alpha = ((20 + 50 * rise[i]) * a).toInt()
+            fill.alpha = ((20 + (50 - 26 * glow[i]) * rise[i]) * a).toInt()
             c.drawRoundRect(l, top, r, top + ch, round, round, fill)
             if (glow[i] > 0.01f) {
                 fill.style = Paint.Style.STROKE

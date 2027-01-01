@@ -57,7 +57,6 @@ class StageView(ctx: Context) : View(ctx) {
     private val sweep = LinearGradient(0f, 0f, 1f, 0f, Color.WHITE, 0x00FFFFFF, Shader.TileMode.CLAMP)
     private val matrix = Matrix()
     private val rect = RectF()
-    private val rows = Array(8) { RectF() }
 
     private fun asset(name: String): Bitmap? {
         @Suppress("DiscouragedApi")
@@ -76,7 +75,13 @@ class StageView(ctx: Context) : View(ctx) {
 
     // ---------- lyrics prepared for drawing ----------
 
-    private class Spot(val word: Word, val box: RectF, val row: Int, val rtl: Boolean)
+    /** [base] is where the letters stand; [cuts] the letters and [edge] how far each begins from the start of the word. */
+    private class Spot(val word: Word, val box: RectF, val row: Int, val rtl: Boolean, val base: Float, val cuts: IntArray, val edge: FloatArray) {
+        /** a word in one piece, whose letters can move by themselves */
+        val free get() = cuts.isNotEmpty()
+        /** 0 for a word that passes, 1 for one the singer stays on */
+        val held = ((word.end - word.start - 800) / 800f).coerceIn(0f, 1f)
+    }
 
     private class Item(val start: Long, val end: Long, val line: LyricLine?, val main: StaticLayout?, val spots: List<Spot>,
                        val back: StaticLayout?, val backSpots: List<Spot>, val rtl: Boolean, val size: Float) {
@@ -147,8 +152,22 @@ class StageView(ctx: Context) : View(ctx) {
             l.getSelectionPath(it.from, it.to, path)
             val r = RectF()
             path.computeBounds(r, true)
-            Spot(it, r, l.getLineForOffset(it.from), l.isRtlCharAt(it.from))
+            val row = l.getLineForOffset(it.from)
+            val rtl = l.isRtlCharAt(it.from)
+            val cuts = cuts(line.text, it)
+            val edge = FloatArray(cuts.size) { i -> l.paint.getRunAdvance(line.text, it.from, it.to, l.getLineStart(row), l.getLineEnd(row), rtl, cuts[i]) }
+            // a word broken over two rows, or mixed directions inside it: it stays where it is
+            val whole = row == l.getLineForOffset(it.to - 1) && edge.isNotEmpty() && abs(edge.last() - r.width()) < 2.5f
+            Spot(it, r, row, rtl, l.getLineBaseline(row).toFloat(), if (whole) cuts else IntArray(0), edge)
         }
+    }
+
+    /** The places between the letters, an accent or a vowel sign together with its letter. */
+    private fun cuts(text: String, w: Word): IntArray {
+        if (w.to <= w.from) return IntArray(0)
+        val b = java.text.BreakIterator.getCharacterInstance()
+        b.setText(text)
+        return (w.from..w.to).filter { it == w.from || it == w.to || b.isBoundary(it) }.toIntArray()
     }
 
     private fun build(lyrics: Lyrics): List<Item> {
@@ -647,54 +666,117 @@ class StageView(ctx: Context) : View(ctx) {
             l.draw(c)
             return
         }
-        p.alpha = (255 * alpha * (0.3f + 0.1f * g)).toInt()
-        l.draw(c)
-        val bright = alpha * g
-        if (bright <= 0.01f) return
-        // finished words, one rectangle per row
-        var used = 0
-        for (r in rows) r.setEmpty()
-        var current: Spot? = null
-        for (sp in spots) {
-            if (pos >= sp.word.end) {
-                if (sp.row < rows.size) {
-                    rows[sp.row].union(sp.box)
-                    used = maxOf(used, sp.row + 1)
-                }
-            } else if (pos >= sp.word.start && current == null) current = sp
-        }
-        p.alpha = (255 * bright).toInt()
-        for (i in 0 until used) if (!rows[i].isEmpty) {
-            c.save()
-            c.clipRect(rows[i])
+        val rest = alpha * (0.3f + 0.1f * g)
+        if (g <= 0.01f || spots.any { !it.free }) {
+            p.alpha = (255 * rest).toInt()
             l.draw(c)
-            c.restore()
+            if (alpha * g > 0.01f) drawSteady(c, l, p, spots, pos, alpha * g)
+            return
         }
-        val sp = current ?: return
-        val span = (sp.word.end - sp.word.start).coerceAtLeast(1)
-        val f = ((pos - sp.word.start).toFloat() / span).coerceIn(0f, 1f)
+        // every word is drawn by itself: once sung it stands a little higher, and stays there
+        val sung = alpha * (0.3f + 0.7f * g)
+        val over = ((sung - rest) / (1 - rest).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+        val em = p.textSize
+        for (sp in spots) {
+            val since = pos - sp.word.start
+            val span = (sp.word.end - sp.word.start).coerceAtLeast(1)
+            val up = 0.045f * em * g * ease(since / max(span.toFloat(), 380f))
+            if (sp.held > 0f && since > 0 && since < span + 1500) {
+                drawHeld(c, l, p, sp, since.toFloat(), span.toFloat(), rest, sung, over, up, g)
+                continue
+            }
+            val done = since >= span
+            p.alpha = (255 * if (done) sung else rest).toInt()
+            run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base - up)
+            if (!done && since > 0) {
+                sweepOver(p, sp, since / span.toFloat(), 0f)
+                p.alpha = (255 * over).toInt()
+                run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base - up)
+                p.shader = null
+            }
+        }
+    }
+
+    /** Draws letters [a] until [b] of a word with their left side at [x]. */
+    private fun run(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, a: Int, b: Int, x: Float, y: Float) {
+        c.drawTextRun(l.text, sp.cuts[a], sp.cuts[b], l.getLineStart(sp.row), l.getLineEnd(sp.row), x, y, sp.rtl, p)
+    }
+
+    /** The light that passes over a word; [shift] moves it for a letter that has moved. */
+    private fun sweepOver(p: TextPaint, sp: Spot, f: Float, shift: Float) {
         val soft = p.textSize * 0.45f
-        val b = sp.box
-        val run = f * (b.width() + soft)
+        val go = f.coerceIn(0f, 1f) * (sp.box.width() + soft)
         if (sp.rtl) {
             matrix.setScale(-soft, 1f)
-            matrix.postTranslate(b.right + soft - run, 0f)
+            matrix.postTranslate(sp.box.right + soft - go + shift, 0f)
         } else {
             matrix.setScale(soft, 1f)
-            matrix.postTranslate(b.left - soft + run, 0f)
+            matrix.postTranslate(sp.box.left - soft + go + shift, 0f)
         }
         sweep.setLocalMatrix(matrix)
         p.shader = sweep
-        // long notes breathe with a soft glow
-        val hold = ((span - 700) / 900f).coerceIn(0f, 1f) * sin(f * PI.toFloat())
-        val pad = if (hold > 0.02f) p.textSize * 0.4f else 0f
-        if (pad > 0) p.setShadowLayer(p.textSize * 0.32f * hold, 0f, 0f, Color.argb((170 * hold * bright).toInt(), 255, 255, 255))
-        c.save()
-        c.clipRect(b.left - if (sp.rtl) pad else 0f, b.top - pad, b.right + if (sp.rtl) 0f else pad, b.bottom + pad)
-        l.draw(c)
-        c.restore()
-        if (pad > 0) p.clearShadowLayer()
-        p.shader = null
+    }
+
+    private val lift = FloatArray(64)
+
+    /**
+     * A word the singer stays on. As the voice reaches a letter it grows, rises and glows, the
+     * others make room for it, and then it slowly comes to rest: a wave through the word.
+     */
+    private fun drawHeld(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, since: Float, span: Float, rest: Float, sung: Float, over: Float, up: Float, g: Float) {
+        val n = (sp.cuts.size - 1).coerceAtMost(lift.size)
+        val em = p.textSize
+        val wide = sp.edge.last().coerceAtLeast(1f)
+        val power = sp.held * g
+        var extra = 0f
+        for (i in 0 until n) {
+            // the moment the voice is on this letter
+            val at = span * (sp.edge[i] + sp.edge[i + 1]) / 2 / wide
+            val t = since - at + 180
+            lift[i] = power * ease(t / 560) * (1 - ease((t - 560) / 1050))
+            extra += (sp.edge[i + 1] - sp.edge[i]) * 0.11f * lift[i]
+        }
+        val f = since / span
+        // how much wider the word is before the letter that is drawn now
+        var gone = 0f
+        for (i in 0 until n) {
+            val w = sp.edge[i + 1] - sp.edge[i]
+            val k = 1 + 0.11f * lift[i]
+            val own = w * (k - 1)
+            val move = if (sp.rtl) extra / 2 - gone - own / 2 else -extra / 2 + gone + own / 2
+            gone += own
+            val x = if (sp.rtl) sp.box.right - sp.edge[i + 1] else sp.box.left + sp.edge[i]
+            val y = sp.base - up - 0.05f * em * lift[i]
+            c.save()
+            c.translate(move, 0f)
+            c.scale(k, k, x + w / 2, y)
+            if (f < 1f) {
+                p.alpha = (255 * rest).toInt()
+                run(c, l, p, sp, i, i + 1, x, y)
+                sweepOver(p, sp, f, 0f)
+                p.alpha = (255 * over).toInt()
+            } else p.alpha = (255 * sung).toInt()
+            // one size of glow, only its strength changes: that is light work for the streamer
+            if (lift[i] > 0.02f) p.setShadowLayer(em * 0.2f, 0f, 0f, Color.argb((150 * lift[i] * sung).toInt().coerceIn(0, 255), 255, 255, 255))
+            run(c, l, p, sp, i, i + 1, x, y)
+            p.clearShadowLayer()
+            p.shader = null
+            c.restore()
+        }
+    }
+
+    /** For the rare line whose words cannot be drawn one by one: only the light moves. */
+    private fun drawSteady(c: Canvas, l: StaticLayout, p: TextPaint, spots: List<Spot>, pos: Long, bright: Float) {
+        p.alpha = (255 * bright).toInt()
+        for (sp in spots) {
+            if (pos < sp.word.start) continue
+            if (pos < sp.word.end) sweepOver(p, sp, (pos - sp.word.start).toFloat() / (sp.word.end - sp.word.start).coerceAtLeast(1), 0f)
+            c.save()
+            c.clipRect(sp.box)
+            l.draw(c)
+            c.restore()
+            p.shader = null
+        }
     }
 
     // ---------- instrumental part ----------
