@@ -646,8 +646,33 @@ class StageView(ctx: Context) : View(ctx) {
             picture.alpha = 255
         }
         val help = ease((idleAge - 1.3f) / 0.8f) * e
-        label(c, context.getString(R.string.how_to), w / 2, h * 0.72f, h * 0.031f, help * 0.75f, false)
+        howTo(c, h * 0.72f, help)
         label(c, "\u2068$deviceName\u2069", w / 2, h * 0.772f, h * 0.034f, help, true)
+    }
+
+    private val airplay by lazy { context.getDrawable(R.drawable.airplay)!! }
+
+    /** One right-to-left sentence with the symbol in the middle of it. */
+    private fun howTo(c: Canvas, y: Float, a: Float) {
+        if (a <= 0.003f) return
+        val before = context.getString(R.string.how_before)
+        val after = context.getString(R.string.how_after)
+        textPaint.textSize = h * 0.031f
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.alpha = (255 * a * 0.8f).toInt()
+        val one = textPaint.measureText(before)
+        val two = textPaint.measureText(after)
+        val icon = h * 0.046f
+        val gap = h * 0.014f
+        var right = w / 2 + (one + two + icon + 2 * gap) / 2
+        c.drawText(before, right - one / 2, y, textPaint)
+        right -= one + gap
+        val mid = y - h * 0.0105f
+        airplay.setBounds((right - icon).toInt(), (mid - icon / 2).toInt(), right.toInt(), (mid + icon / 2).toInt())
+        airplay.alpha = (255 * a).toInt()
+        airplay.draw(c)
+        right -= icon + gap
+        c.drawText(after, right - two / 2, y, textPaint)
     }
 
     private fun drawToast(c: Canvas, now: Long, dt: Float) {

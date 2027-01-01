@@ -2,11 +2,12 @@
 <resources>
     <string name="app_name">מתנגן</string>
     <string name="waiting">מחכה למוזיקה מהאייפון</string>
-    <string name="how_to">בחרו ב-AirPlay באייפון את</string>
+    <string name="how_before">לחצו באייפון על</string>
+    <string name="how_after">ובחרו את</string>
     <string name="no_lyrics">אין מילים לשיר הזה</string>
     <string name="offline">אין אינטרנט, אי אפשר להביא מילים</string>
     <string name="settings">הגדרות</string>
-    <string name="set_name">שם ב-AirPlay: %1$s</string>
+    <string name="set_name">השם שמופיע באייפון: %1$s</string>
     <string name="set_auto_on">פתיחה אוטומטית כשמתחילה מוזיקה: פועל</string>
     <string name="set_auto_off">פתיחה אוטומטית כשמתחילה מוזיקה: כבוי</string>
     <string name="set_boot_on">פתיחת המסך כשהסטרימר נדלק: פועל</string>
@@ -22,7 +23,7 @@
     <string name="by_line">, שורה שורה</string>
     <string name="set_sync_reset">איפוס תזמון המילים</string>
     <string name="set_source">מקור המילים: %1$s</string>
-    <string name="rename">שם ב-AirPlay</string>
+    <string name="rename">השם שמופיע באייפון</string>
     <string name="save">שמירה</string>
     <string name="cancel">ביטול</string>
     <string name="overlay_ok">ההרשאה כבר פעילה</string>
