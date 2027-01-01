@@ -13,6 +13,8 @@ interface RaopCallbackHandler {
     fun onConnectionDestroy()
     fun onConnectionReset(reason: Int)
     fun onDisplayPin(pin: String)
+    // "id\nmodel\nname" of a device that asks to connect; false refuses it
+    fun onClientRequest(who: ByteArray): Boolean
     fun onMetadata(data: ByteArray)
     fun onCoverArt(data: ByteArray)
     fun onProgress(start: Long, curr: Long, end: Long)

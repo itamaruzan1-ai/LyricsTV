@@ -8,6 +8,16 @@
     <string name="offline">אין אינטרנט, אי אפשר להביא מילים</string>
     <string name="settings">הגדרות</string>
     <string name="set_name">השם שמופיע באייפון: %1$s</string>
+    <string name="set_lock_on">מי יכול להתחבר: רק המכשירים שלי</string>
+    <string name="set_lock_off">מי יכול להתחבר: כולם בבית</string>
+    <string name="lock_title">סמנו את המכשירים שלכם</string>
+    <string name="lock_empty">עוד לא התחבר אף מכשיר. נגנו שיר מהאייפון ומהאייפד, וחזרו לכאן לסמן אותם.</string>
+    <string name="lock_only">רק המסומנים</string>
+    <string name="lock_all">כולם</string>
+    <string name="lock_done">רק המכשירים שלך יכולים להתחבר</string>
+    <string name="lock_none">לא סומן אף מכשיר, אז כולם יכולים להתחבר</string>
+    <string name="lock_open">כולם בבית יכולים להתחבר</string>
+    <string name="close">סגירה</string>
     <string name="set_auto_on">פתיחה אוטומטית כשמתחילה מוזיקה: פועל</string>
     <string name="set_auto_off">פתיחה אוטומטית כשמתחילה מוזיקה: כבוי</string>
     <string name="set_boot_on">פתיחת המסך כשהסטרימר נדלק: פועל</string>

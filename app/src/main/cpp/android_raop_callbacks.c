@@ -59,6 +59,7 @@ void android_callbacks_init(android_callback_ctx_t *ctx, JNIEnv *env, jobject ca
     ctx->on_conn_destroy = (*env)->GetMethodID(env, cls, "onConnectionDestroy", "()V");
     ctx->on_conn_reset = (*env)->GetMethodID(env, cls, "onConnectionReset", "(I)V");
     ctx->on_display_pin = (*env)->GetMethodID(env, cls, "onDisplayPin", "(Ljava/lang/String;)V");
+    ctx->on_client_request = (*env)->GetMethodID(env, cls, "onClientRequest", "([B)Z");
     ctx->on_metadata = (*env)->GetMethodID(env, cls, "onMetadata", "([B)V");
     ctx->on_coverart = (*env)->GetMethodID(env, cls, "onCoverArt", "([B)V");
     ctx->on_progress = (*env)->GetMethodID(env, cls, "onProgress", "(JJJ)V");
@@ -235,6 +236,21 @@ static double _audio_set_client_volume(void *cls) {
     if (!env) return 0.0;
     return (double)(*env)->CallFloatMethod(env, ctx->callback_obj, ctx->on_client_volume_query);
 }
+/* who is asking to connect; kotlin decides. Sent as bytes: names may hold emoji */
+static void _report_client_request(void *cls, char *deviceid, char *model, char *name, bool *admit) {
+    android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
+    JNIEnv *env = _get_env(ctx);
+    if (!env) return;
+    char buf[512];
+    int len = snprintf(buf, sizeof(buf), "%s\n%s\n%s", deviceid ? deviceid : "", model ? model : "", name ? name : "");
+    if (len >= (int)sizeof(buf)) len = sizeof(buf) - 1;
+    jbyteArray arr = (*env)->NewByteArray(env, len);
+    if (!arr) return;
+    (*env)->SetByteArrayRegion(env, arr, 0, len, (jbyte *)buf);
+    *admit = (*env)->CallBooleanMethod(env, ctx->callback_obj, ctx->on_client_request, arr) == JNI_TRUE;
+    (*env)->DeleteLocalRef(env, arr);
+}
+
 static void _audio_set_metadata(void *cls, const void *buf, int len) {
     android_callback_ctx_t *ctx = (android_callback_ctx_t *)cls;
     JNIEnv *env = _get_env(ctx);
@@ -414,6 +430,7 @@ void android_callbacks_fill(raop_callbacks_t *cbs, android_callback_ctx_t *ctx) 
     cbs->video_report_size = _video_report_size;
     cbs->mirror_video_running = _mirror_video_running;
     cbs->display_pin = _display_pin;
+    cbs->report_client_request = _report_client_request;
     cbs->video_set_codec = _video_set_codec;
     cbs->on_video_play = _video_play;
     cbs->on_video_wait_ready = _video_wait_ready;

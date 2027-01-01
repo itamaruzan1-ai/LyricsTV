@@ -71,6 +71,9 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     private var mdns: NsdServiceManager? = null
     private var wake: PowerManager.WakeLock? = null
     private lateinit var dacp: Dacp
+    lateinit var devices: Devices
+        private set
+    private var opened = false
     private lateinit var repo: LyricsRepo
     private lateinit var session: MediaSessionCompat
     private var focus: AudioFocusRequest? = null
@@ -105,6 +108,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
         registerReceiver(dreams, IntentFilter(Intent.ACTION_DREAMING_STARTED).apply { addAction(Intent.ACTION_DREAMING_STOPPED) })
         repo = LyricsRepo(cacheDir)
+        devices = Devices(Settings.of(this))
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
         session = MediaSessionCompat(this, "LyricsTV").apply {
@@ -119,7 +123,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, notification())
-        if (servedOn == null) servedOn = getSystemService(android.net.ConnectivityManager::class.java).activeNetwork
+        if (servedOn == null) servedOn = address(getSystemService(android.net.ConnectivityManager::class.java).activeNetwork)
         try {
             startServer()
         } catch (e: LinkageError) {
@@ -281,6 +285,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         clock.reset()
         dacp.reset()
         session.isActive = false
+        opened = false
         reportedPlaying = null
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         focus = null
@@ -317,7 +322,6 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     override fun onConnectionInit() {
         main.post {
             connections++
-            if (connections == 1) comeForward()
         }
     }
 
@@ -340,6 +344,11 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         applyVolume()
         main.post {
             session.isActive = true
+            // once per visit, and only for a device that was let in
+            if (!opened) {
+                opened = true
+                comeForward()
+            }
             if (focus == null) {
                 val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -364,19 +373,30 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         main.post { offer(t) }
     }
 
-    private var servedOn: android.net.Network? = null
+    private var servedOn: String? = null
 
-    /** After a restart the Wi-Fi comes up later than the app: announce it again once it is there. */
+    private fun address(n: android.net.Network?): String? {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(n ?: return null) ?: return null
+        val v4 = lp.linkAddresses.filter { it.address is java.net.Inet4Address }.map { it.toString() }.sorted()
+        return if (v4.isEmpty()) null else "$n $v4"
+    }
+
+    /**
+     * The router or the streamer was restarted: the address may be new and every old
+     * connection is dead, so start clean and announce again. The Wi-Fi also comes up later
+     * than the app when the streamer starts.
+     */
     private val networks = object : android.net.ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: android.net.Network) {
-            main.post {
-                if (connections > 0) return@post
-                if (network != servedOn || !running) {
-                    servedOn = network
-                    try { restart() } catch (e: LinkageError) { Log.w(TAG, "restart", e) }
-                }
-            }
-        }
+        override fun onLinkPropertiesChanged(network: android.net.Network, lp: android.net.LinkProperties) { main.post { look(network) } }
+        override fun onLost(network: android.net.Network) { main.post { servedOn = null } }
+    }
+
+    private fun look(n: android.net.Network) {
+        val at = address(n) ?: return
+        if (at == servedOn && running) return
+        servedOn = at
+        try { restart() } catch (e: LinkageError) { Log.w(TAG, "restart", e) }
     }
 
     private fun online(): Boolean {
@@ -441,6 +461,13 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     override fun onConnectionReset(reason: Int) { Log.w(TAG, "reset $reason") }
     override fun onAudioTeardown() {}
     override fun onDisplayPin(pin: String) {}
+
+    override fun onClientRequest(who: ByteArray): Boolean {
+        val p = who.toString(Charsets.UTF_8).split("\n", limit = 3)
+        val ok = devices.ask(p[0], p.getOrElse(1) { "" }, p.getOrElse(2) { "" })
+        Log.i(TAG, "connection ${if (ok) "accepted" else "refused"}")
+        return ok
+    }
     override fun onMirrorRunning(running: Boolean) {}
     override fun onVideoData(data: ByteArray, ntpTimeNs: Long, isH265: Boolean) {}
     override fun onVideoSize(srcW: Float, srcH: Float, w: Float, h: Float) {}

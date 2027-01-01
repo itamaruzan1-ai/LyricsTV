@@ -1,0 +1,24 @@
+diff --git a/lib/raop.c b/lib/raop.c
+index 07564e1..daf8926 100644
+--- a/lib/raop.c
++++ b/lib/raop.c
+@@ -276 +276,4 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+-                if (httpd_nohold(raop->httpd) && !ble) {
++                if (raop->callbacks.report_client_request && !ble) {
++                    /* the listener in place keeps playing until this client is known to be welcome */
++                    logger_log(raop->logger, LOGGER_INFO, "new connection request from %s waits for approval", ipaddr);
++                } else if (httpd_nohold(raop->httpd) && !ble) {
+diff --git a/lib/raop_handlers.h b/lib/raop_handlers.h
+index b3f3b17..036fcf1 100644
+--- a/lib/raop_handlers.h
++++ b/lib/raop_handlers.h
+@@ -777,0 +778,2 @@ raop_handler_setup(raop_conn_t *conn,
++            http_response_init(response, "RTSP/1.0", 403, "Forbidden");
++            http_response_set_disconnect(response, 1);
+@@ -779,0 +782,6 @@ raop_handler_setup(raop_conn_t *conn,
++        if (raop->callbacks.report_client_request && httpd_nohold(raop->httpd)) {
++            /* welcome: now the earlier listener makes room */
++            httpd_set_connection_type(raop->httpd, conn, CONNECTION_TYPE_UNKNOWN);
++            httpd_remove_known_connections(raop->httpd);
++            httpd_set_connection_type(raop->httpd, conn, CONNECTION_TYPE_RAOP);
++        }

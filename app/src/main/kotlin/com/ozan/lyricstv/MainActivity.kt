@@ -169,6 +169,7 @@ class MainActivity : Activity() {
         val boot = prefs.getBoolean(Settings.BOOT_OPEN, false)
         val rows = arrayOf(
             getString(R.string.set_name, Settings.name(prefs)),
+            getString(if (Devices(prefs).locked) R.string.set_lock_on else R.string.set_lock_off),
             getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
             getString(if (boot) R.string.set_boot_on else R.string.set_boot_off),
             getString(if (android.provider.Settings.canDrawOverlays(this)) R.string.set_overlay_on else R.string.set_overlay),
@@ -179,13 +180,40 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(R.string.settings).setItems(rows) { _, i ->
             when (i) {
                 0 -> rename()
-                1 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
-                2 -> { prefs.edit().putBoolean(Settings.BOOT_OPEN, !boot).apply(); settings() }
-                3 -> overlay()
-                4 -> forAll()
-                5 -> resetAll()
+                1 -> who()
+                2 -> { prefs.edit().putBoolean(Settings.AUTO_OPEN, !auto).apply(); settings() }
+                3 -> { prefs.edit().putBoolean(Settings.BOOT_OPEN, !boot).apply(); settings() }
+                4 -> overlay()
+                5 -> forAll()
+                6 -> resetAll()
             }
         }.show()
+    }
+
+    /** Everyone, or only the devices marked here. Every device that ever tried is listed. */
+    private fun who() {
+        val devices = service?.devices ?: return
+        val list = devices.all()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(R.string.lock_title).setMessage(R.string.lock_empty)
+                .setPositiveButton(R.string.close, null).show()
+            return
+        }
+        val mine = list.filter { it.mine }.map { it.id }.toMutableSet()
+        AlertDialog.Builder(this).setTitle(R.string.lock_title)
+            .setMultiChoiceItems(list.map { "\u2068${it.name.ifBlank { it.model }}\u2069" }.toTypedArray(), BooleanArray(list.size) { list[it].mine }) { _, i, on ->
+                if (on) mine += list[i].id else mine -= list[i].id
+            }
+            .setPositiveButton(R.string.lock_only) { _, _ ->
+                devices.choose(mine)
+                devices.setLocked(mine.isNotEmpty())
+                stage.toast(getString(if (mine.isEmpty()) R.string.lock_none else R.string.lock_done))
+            }
+            .setNeutralButton(R.string.lock_all) { _, _ ->
+                devices.choose(mine)
+                devices.setLocked(false)
+                stage.toast(getString(R.string.lock_open))
+            }.show()
     }
 
     private fun rename() {
