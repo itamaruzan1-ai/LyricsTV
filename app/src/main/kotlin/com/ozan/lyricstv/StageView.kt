@@ -1012,7 +1012,16 @@ class StageView(ctx: Context) : View(ctx) {
         jobs.clear()
     }
 
-    private val airplay by lazy { context.getDrawable(R.drawable.airplay)!! }
+    /** The triangle, and the three arcs from the inner to the outer one. */
+    private val airplay by lazy {
+        intArrayOf(R.drawable.airplay_base, R.drawable.airplay_1, R.drawable.airplay_2, R.drawable.airplay_3).map {
+            // pictures, so that growing them a little is perfectly even
+            val n = (h * 0.0552f * 1.6f).toInt().coerceAtLeast(46)
+            val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            context.getDrawable(it)!!.apply { setBounds(0, 0, n, n); draw(Canvas(b)) }
+            b
+        }
+    }
 
     /** One right-to-left sentence with the symbol in the middle of it. */
     private fun howTo(c: Canvas, y: Float, a: Float) {
@@ -1031,20 +1040,18 @@ class StageView(ctx: Context) : View(ctx) {
         right -= one + gap
         val mid = y - h * 0.0126f
         val cx = right - icon / 2
-        // every five seconds one ring opens and fades; the symbol itself stands still
-        val f = ((idleAge - 4.7f) % 5f) / 2.8f
-        if (idleAge > 4.7f && f < 1f) {
-            val open = 1 - (1 - f) * (1 - f) * (1 - f)
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = h * 0.0022f
-            fill.alpha = (255 * a * 0.5f * ease(5 * f) * Math.pow((1 - f).toDouble(), 1.6).toFloat()).toInt().coerceIn(0, 255)
-            c.drawCircle(cx, mid, icon * (0.53f + 0.25f * open), fill)
-            fill.style = Paint.Style.FILL
-            fill.alpha = 255
+        // every five seconds the arcs go quiet and come back one after the other, like a signal
+        // leaving the triangle; the triangle itself never changes
+        val p = if (idleAge > 4.7f) (idleAge - 4.7f) % 5f else 9f
+        val quiet = ease(p / 0.7f)
+        airplay.forEachIndexed { i, part ->
+            val off = if (i == 0) 0f else quiet * (1 - ease((p - 0.6f - 0.32f * (i - 1)) / 0.75f))
+            val half = icon / 2 * (1 - 0.07f * off)
+            picture.alpha = (255 * a * (1 - 0.78f * off)).toInt()
+            rect.set(cx - half, mid - half, cx + half, mid + half)
+            c.drawBitmap(part, null, rect, picture)
         }
-        airplay.setBounds((cx - icon / 2).toInt(), (mid - icon / 2).toInt(), (cx + icon / 2).toInt(), (mid + icon / 2).toInt())
-        airplay.alpha = (255 * a).toInt()
-        airplay.draw(c)
+        picture.alpha = 255
         right -= icon + gap
         c.drawText(after, right - two / 2, y, textPaint)
     }
