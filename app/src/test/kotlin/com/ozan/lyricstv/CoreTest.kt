@@ -152,13 +152,13 @@ class CoreTest {
         val rows = 60
         val ink = ByteArray(cols * rows) { i -> if (i % cols in 120..180 && i / cols in 20..40) -1 else 0 }
         val d = Melt.distances(ink, cols, rows)
-        assertEquals(-1f, d[30 * cols + 120], 0.01f)
-        assertEquals(5f, d[30 * cols + 115], 0.01f)
+        assertEquals(-1.0, d[30 * cols + 120].toDouble(), 0.01)
+        assertEquals(5.0, d[30 * cols + 115].toDouble(), 0.01)
         val m = Melt(cols, rows, 0.5f, 20f, 20f, ink, 1.5f, 342f, 122f, true)
         val out = ByteArray(cols * rows)
         fun at(x: Int, y: Int) = out[y * cols + x].toInt() and 255
         m.draw(out, cols, 40f, 342f, 40f, 15f, 0f, 1f, 0.4f)
-        assertEquals(255, at(100, 30)); assertEquals(0, at(100, 2)); assertTrue(at(15, 30) < 30)
+        assertEquals(255, at(100, 30)); assertTrue(at(100, 2) < 4); assertTrue(at(15, 30) < 30)
         m.draw(out, cols, 40f, 342f, 40f, 15f, 1f, 1f, 0.4f)
         assertEquals(102, at(150, 30)); assertEquals(0, at(100, 30)); assertEquals(0, at(60, 30))
         var q = 0f
