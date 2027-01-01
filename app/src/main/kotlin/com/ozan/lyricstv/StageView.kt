@@ -1016,7 +1016,7 @@ class StageView(ctx: Context) : View(ctx) {
     private val airplay by lazy {
         intArrayOf(R.drawable.airplay_base, R.drawable.airplay_1, R.drawable.airplay_2, R.drawable.airplay_3).map {
             // pictures, so that growing them a little is perfectly even
-            val n = (h * 0.0552f * 1.6f).toInt().coerceAtLeast(46)
+            val n = (h * 0.0635f * 1.6f).toInt().coerceAtLeast(46)
             val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
             context.getDrawable(it)!!.apply { setBounds(0, 0, n, n); draw(Canvas(b)) }
             b
@@ -1033,21 +1033,22 @@ class StageView(ctx: Context) : View(ctx) {
         textPaint.alpha = (255 * a * 0.8f).toInt()
         val one = textPaint.measureText(before)
         val two = textPaint.measureText(after)
-        val icon = h * 0.0552f
+        val icon = h * 0.0635f
         val gap = h * 0.0168f
         var right = w / 2 + (one + two + icon + 2 * gap) / 2
         c.drawText(before, right - one / 2, y, textPaint)
         right -= one + gap
         val mid = y - h * 0.0126f
         val cx = right - icon / 2
-        // every five seconds the arcs go quiet and come back one after the other, like a signal
-        // leaving the triangle; the triangle itself never changes
-        val p = if (idleAge > 4.7f) (idleAge - 4.7f) % 5f else 9f
-        val quiet = ease(p / 0.7f)
+        // the arcs go quiet, never below 40%, and come back one after the other, like a signal
+        // leaving the triangle; the outer one opens a hair more at the end. Then three seconds of rest
+        val p = if (idleAge > 4.7f) (idleAge - 4.7f) % 5.75f else 9f
+        val quiet = ease(p / 0.84f)
         airplay.forEachIndexed { i, part ->
-            val off = if (i == 0) 0f else quiet * (1 - ease((p - 0.6f - 0.32f * (i - 1)) / 0.75f))
-            val half = icon / 2 * (1 - 0.07f * off)
-            picture.alpha = (255 * a * (1 - 0.78f * off)).toInt()
+            val off = if (i == 0) 0f else quiet * (1 - ease((p - 0.72f - 0.384f * (i - 1)) / 0.9f))
+            val last = if (i == 3) sin(PI.toFloat() * ((p - 1.85f) / 0.9f).coerceIn(0f, 1f)) else 0f
+            val half = icon / 2 * (1 - 0.05f * off + 0.03f * last * last)
+            picture.alpha = (255 * a * (1 - 0.6f * off)).toInt()
             rect.set(cx - half, mid - half, cx + half, mid + half)
             c.drawBitmap(part, null, rect, picture)
         }
