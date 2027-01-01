@@ -33,3 +33,19 @@ adb shell am force-stop com.ozan.lyricstv
 (sleep 1; adb shell am start -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 7) &
 adb shell screenrecord --size 1280x720 --bit-rate 8000000 --time-limit 125 /sdcard/in.mp4
 adb pull /sdcard/in.mp4 shots/entrance.mp4
+# the real app without music: the service, the settings and the search for lights
+adb shell am force-stop com.ozan.lyricstv
+adb logcat -c
+adb shell appops set com.ozan.lyricstv SYSTEM_ALERT_WINDOW allow
+adb shell am start -W -n com.ozan.lyricstv/.MainActivity
+sleep 8
+adb shell input keyevent KEYCODE_DPAD_CENTER
+sleep 2
+for i in 1 2 3 4 5 6 7; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.3; done
+adb exec-out screencap -p > shots/12-settings.png
+adb shell input keyevent KEYCODE_DPAD_CENTER
+sleep 3
+adb exec-out screencap -p > shots/13-search.png
+sleep 40
+adb exec-out screencap -p > shots/14-result.png
+adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log2.txt
