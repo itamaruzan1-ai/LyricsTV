@@ -543,7 +543,7 @@ class StageView(ctx: Context) : View(ctx) {
                 val level = 0.3f + (if (it.spots.isEmpty()) 0.7f else 0.1f) * g
                 // two layers that together are exactly as bright as one
                 val full = (level * alpha).coerceIn(0.01f, 1f)
-                if (fin < 0.995f) drawMelt(c, melt, bars[n], x, y, k, if (it.rtl) main.width.toFloat() else 0f, main.height / 2f,
+                if (fin < 0.995f) startMelt(melt, bars[n], x, y, k, if (it.rtl) main.width.toFloat() else 0f, main.height / 2f,
                     q, level, alpha * ((1 - (1 - full) / (1 - full * fin)) / full).coerceIn(0f, 1f))
                 if (fin > 0.003f) drawText(c, main, lyricPaint, it.spots, pos, alpha * fin, g)
             } else drawText(c, main, lyricPaint, it.spots, pos, alpha, g)
@@ -553,6 +553,7 @@ class StageView(ctx: Context) : View(ctx) {
             }
             c.restore()
         }
+        if (jobs.isNotEmpty()) finishMelt(c)
         lyricPaint.alpha = 255
     }
 
@@ -980,15 +981,35 @@ class StageView(ctx: Context) : View(ctx) {
     private val meltPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }
     private var meltFrame = 0
 
-    /** Drawn in the coordinates of the row; the line is moved into them. */
-    private fun drawMelt(c: Canvas, m: Letters, b: Bar, x: Float, y: Float, k: Float, px: Float, py: Float, q: Float, level: Float, a: Float) {
-        m.melt.draw(m.bytes, m.stride, (b.at[0] - x - px) / k + px, (b.at[1] - x - px) / k + px, (b.at[2] - y - py) / k + py, b.at[3] / k, q, b.lit, level)
-        val p = m.pictures[meltFrame and 1]
-        m.buffer.rewind()
-        p.copyPixelsFromBuffer(m.buffer)
-        meltPaint.alpha = (255 * a).toInt().coerceIn(0, 255)
-        rect.set(-m.padX, -m.padY, m.cols * 2 - m.padX, m.rows * 2 - m.padY)
-        c.drawBitmap(p, null, rect, meltPaint)
+    private class Job(val m: Letters, val x: Float, val y: Float, val k: Float, val px: Float, val py: Float, val a: Float, val done: java.util.concurrent.Future<*>)
+    private val jobs = ArrayList<Job>(3)
+
+    /** Every row is computed on its own thread while this one goes on drawing; [finishMelt] puts them on the screen. */
+    private fun startMelt(m: Letters, b: Bar, x: Float, y: Float, k: Float, px: Float, py: Float, q: Float, level: Float, a: Float) {
+        // the line, moved into the coordinates of the row
+        val l = (b.at[0] - x - px) / k + px
+        val r = (b.at[1] - x - px) / k + px
+        val at = (b.at[2] - y - py) / k + py
+        val rad = b.at[3] / k
+        val lit = b.lit
+        jobs += Job(m, x, y, k, px, py, a, work.submit { m.melt.draw(m.bytes, m.stride, l, r, at, rad, q, lit, level) })
+    }
+
+    private fun finishMelt(c: Canvas) {
+        for (j in jobs) {
+            j.done.get()
+            val p = j.m.pictures[meltFrame and 1]
+            j.m.buffer.rewind()
+            p.copyPixelsFromBuffer(j.m.buffer)
+            meltPaint.alpha = (255 * j.a).toInt().coerceIn(0, 255)
+            rect.set(-j.m.padX, -j.m.padY, j.m.cols * 2 - j.m.padX, j.m.rows * 2 - j.m.padY)
+            c.save()
+            c.translate(j.x, j.y)
+            c.scale(j.k, j.k, j.px, j.py)
+            c.drawBitmap(p, null, rect, meltPaint)
+            c.restore()
+        }
+        jobs.clear()
     }
 
     private val airplay by lazy { context.getDrawable(R.drawable.airplay)!! }
@@ -1048,7 +1069,12 @@ class StageView(ctx: Context) : View(ctx) {
 
     private companion object {
         const val MESH = 14
-        private val work = Executors.newFixedThreadPool(3) { r -> Thread(r, "shapes").apply { isDaemon = true } }
+        private val work = Executors.newFixedThreadPool(3) { r ->
+            Thread({
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
+                r.run()
+            }, "shapes").apply { isDaemon = true }
+        }
         /** the moment in which the opening is over and the waiting begins */
         const val OPENED = 3.3f
         const val MELT_AT = 0.34f
