@@ -178,7 +178,8 @@ class Overlay(private val ctx: Context, private val bold: Typeface) {
         text.textSize = h * 0.028f
         text.typeface = bold
         val wide = text.measureText(saying) + h * 0.115f
-        val right = w - h * 0.055f
+        // beside the settings when they are open, never over their title
+        val right = w - h * (0.055f + 0.68f * ease(slide))
         val top = h * 0.05f - (1 - a) * h * 0.02f
         val tall = h * 0.072f
         pane(c, right - wide, top, right, top + tall, tall / 2, a, glass)
