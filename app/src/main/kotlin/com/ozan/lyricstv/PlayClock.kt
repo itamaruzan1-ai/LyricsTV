@@ -15,7 +15,12 @@ class PlayClock {
     private var current: Anchor? = null
     private var pending: Anchor? = null
     private var lastHeard = -1L
-    private var lastMoveAt = 0L
+    private var markHeard = 0L
+    private var markAt = 0L
+    private var stoppedAt = 0L
+    private var rest = 0.0
+    private var ahead = 0
+    private var everPlayed = false
     private var est = 0.0
     private var estAt = 0L
 
@@ -45,12 +50,24 @@ class PlayClock {
     fun tick(heard: Long, now: Long): Boolean {
         val dt = if (estAt == 0L) 0L else now - estAt
         if (heard >= 0) {
-            if (heard != lastHeard) {
-                if (lastHeard < 0 || diff(heard, lastHeard) != 0L) lastMoveAt = now
-                lastHeard = heard
+            if (lastHeard < 0) {
+                markHeard = heard
+                markAt = now
             }
+            lastHeard = heard
         }
-        playing = lastMoveAt != 0L && now - lastMoveAt < STALL_MS
+        if (playing && now - markAt >= WINDOW_MS) {
+            // real playing covers about as much sound as time; a shaky measurement does not
+            val moved = diff(lastHeard, markHeard) / RATE
+            if (moved < (now - markAt) * 0.4 && moved > -JUMP_MS) {
+                playing = false
+                stoppedAt = now
+                rest = moved / 2 + diff(markHeard, current?.start ?: markHeard) / RATE
+                ahead = 0
+            }
+            markHeard = lastHeard
+            markAt = now
+        }
 
         var switched = false
         pending?.let { p ->
@@ -66,11 +83,29 @@ class PlayClock {
         val c = current
         if (c != null && lastHeard >= 0) {
             val measured = diff(lastHeard, c.start) / RATE
+            if (switched) rest = measured
+            if (!playing && heard >= 0) {
+                // starts again only after several measurements well past the resting point
+                ahead = if (abs(measured - rest) > START_MS) ahead + 1 else 0
+                if (ahead >= 3 || everPlayed.not()) {
+                    playing = true
+                    everPlayed = true
+                    est = measured
+                    markHeard = lastHeard
+                    markAt = now
+                }
+            }
             val predicted = est + if (playing) dt.toDouble() else 0.0
             val err = measured - predicted
             est = when {
-                switched || !playing || abs(err) > SNAP_MS -> measured
-                else -> predicted + err * GAIN
+                switched -> measured
+                playing -> if (abs(err) > SNAP_MS) measured else predicted + err * GAIN
+                // paused: settle softly onto the resting point, then stand perfectly still
+                now - stoppedAt < SETTLE_MS -> {
+                    rest += (measured - rest) * 0.05
+                    est + (rest - est) * 0.08
+                }
+                else -> est
             }
         }
         estAt = now
@@ -89,7 +124,8 @@ class PlayClock {
         current = null
         pending = null
         lastHeard = -1
-        lastMoveAt = 0
+        everPlayed = false
+        ahead = 0
         est = 0.0
         estAt = 0
         playing = false
@@ -97,7 +133,10 @@ class PlayClock {
 
     companion object {
         const val RATE = 44.1
-        private const val STALL_MS = 350L
+        private const val WINDOW_MS = 260L
+        private const val SETTLE_MS = 900L
+        private const val START_MS = 150.0
+        private const val JUMP_MS = 400.0
         private const val MAX_WAIT_MS = 3000L
         private const val SNAP_MS = 180.0
         private const val GAIN = 0.06

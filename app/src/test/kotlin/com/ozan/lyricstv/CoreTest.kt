@@ -30,16 +30,31 @@ class CoreTest {
         assertEquals(200_000L, c.durationMs)
     }
 
-    @Test fun pauseFreezes() {
-        val c = PlayClock()
-        c.onProgress(1000, 1000, 1000 + 44_100 * 100, 1000)
-        play(c, 1000, 1000, 1000, 3000)
-        for (t in 0..2000 step 16) c.tick(1000 + 44_100 * 3, 4000L + t)
-        val p = c.positionMs(6000)
-        c.tick(1000 + 44_100 * 3, 6016)
-        assertFalse(c.playing)
-        assertEquals(p, c.positionMs(9000))
-        assertEquals(3000.0, p.toDouble(), 5.0)
+    @Test fun pauseStandsStillEvenWhenTheMeasurementShakes() {
+        for (shake in listOf(0, 300, 1500, 4000)) {
+            val rnd = java.util.Random(7)
+            fun noise() = if (shake == 0) 0 else rnd.nextInt(2 * shake) - shake
+            val c = PlayClock()
+            c.onProgress(1000, 1000, 1000 + 44_100 * 100, 1000)
+            for (t in 0..3000 step 16) c.tick(5000 + (t * 44.1).toLong() + noise(), 1000L + t)
+            assertTrue(c.playing)
+            val stop = 5000 + 44_100L * 3
+            var t = 4000L
+            while (t < 5600) { c.tick(stop + noise(), t); t += 16 }
+            val p = c.positionMs(t)
+            while (t < 15_000) {
+                c.tick(stop + noise(), t)
+                assertFalse(c.playing)
+                assertEquals(p, c.positionMs(t + 8))
+                t += 16
+            }
+            assertEquals(3090.0, p.toDouble(), 90.0)
+            // and it goes on from there
+            val again = t
+            while (t < again + 1500) { c.tick(stop + ((t - again) * 44.1).toLong() + noise(), t); t += 16 }
+            assertTrue(c.playing)
+            assertEquals(3090.0 + (t - 16 - again), c.positionMs(t - 16).toDouble(), 45.0)
+        }
     }
 
     @Test fun nextSongWaitsForItsFirstNote() {
