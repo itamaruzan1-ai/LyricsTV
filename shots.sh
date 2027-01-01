@@ -22,7 +22,8 @@ shot 24 05-long-note
 shot 30 06-solo
 shot 36 07-after-solo
 shot 48 08-change
-shot 53 09-line-sync
+shot 52 09-line-sync
+shot 54 09b-same-album
 shot 62 10-no-lyrics
 shot 76 11-paused
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log.txt

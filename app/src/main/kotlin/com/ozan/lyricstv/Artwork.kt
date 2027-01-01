@@ -13,7 +13,22 @@ import java.util.Locale
 import org.json.JSONObject
 
 /** A cover ready for drawing: rounded picture plus a tiny blurred copy for the background. */
-class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap)
+class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap) {
+    private val print: IntArray by lazy {
+        val small = Bitmap.createScaledBitmap(picture, 16, 16, true)
+        IntArray(256).also { small.getPixels(it, 0, 16, 0, 0, 16, 16) }
+    }
+
+    /** The same artwork, even in another size or compression: songs of one album. */
+    fun looksLike(o: Cover?): Boolean {
+        if (o == null) return false
+        if (o === this) return true
+        var sum = 0
+        for (i in 0 until 256) for (sh in intArrayOf(0, 8, 16))
+            sum += kotlin.math.abs((print[i] shr sh and 255) - (o.print[i] shr sh and 255))
+        return sum / 768f < 7f
+    }
+}
 
 object Artwork {
     fun decode(data: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(data, 0, data.size)

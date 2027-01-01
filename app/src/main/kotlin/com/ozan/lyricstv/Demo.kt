@@ -77,6 +77,11 @@ class Demo(stage: StageView) : Source {
         ), "Demo", 50)
         searched = true
     }
+    private val sister = Track("עוד שיר מאותו אלבום", "Demo Artist", "Demo", 40_000).apply {
+        cover = cover(0xFF00C2B8.toInt(), 0xFF0B2A8A.toInt())
+        lyrics = english.lyrics
+        searched = true
+    }
     private val bare = Track("No Lyrics Here", "Demo Artist", "Demo", 40_000).apply { searched = true }
 
     private var step = 0
@@ -86,6 +91,7 @@ class Demo(stage: StageView) : Source {
             val age = now - born - 7000
             if (step == 0 && age > 4000) { step = 1; play(hebrew, 60) }
             if (step == 1 && age > 38_000) { step = 2; play(english, 40) }
+            if (step == 2 && age > 46_500 && track === english) play(sister, 40)
             if (step == 2 && age > 50_000) { step = 3; play(bare, 40) }
             if (step == 3 && age > 60_000) { step = 4; play(hebrew, 60) }
             // a pause: the sound stands still

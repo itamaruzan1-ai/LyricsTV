@@ -172,7 +172,8 @@ class StageView(ctx: Context) : View(ctx) {
             scene?.let { leaving = it }
             // the new song takes over from where the old one stood, so nothing jumps
             val split = scene?.split ?: 0f
-            scene = track?.let { Scene(it) }?.also { it.split = split }
+            val colours = scene?.cover
+            scene = track?.let { Scene(it) }?.also { it.split = split; it.oldCover = colours }
         }
 
         c.drawColor(Color.BLACK)
@@ -185,7 +186,7 @@ class StageView(ctx: Context) : View(ctx) {
         }
         scene?.let { advance(it, dt) }
         // colours of both songs melt into each other
-        leaving?.let { backdrop(c, it, it.show) }
+        leaving?.let { backdrop(c, it, if (scene == null) it.show else 1f) }
         scene?.let { backdrop(c, it, if (leaving == null) it.show else 1f - (leaving?.show ?: 0f)) }
         c.drawColor(Color.argb(70, 0, 0, 0))
 
@@ -215,12 +216,12 @@ class StageView(ctx: Context) : View(ctx) {
         s.show = near(s.show, 1f, 3.2f, dt)
         val cover = s.track.cover
         if (cover !== s.cover) {
-            s.oldCover = s.cover
+            if (s.cover != null) s.oldCover = s.cover
             s.cover = cover
             s.coverMix = 0f
         }
         s.coverMix = near(s.coverMix, 1f, 4f, dt)
-        if (s.coverMix == 1f) s.oldCover = null
+        if (s.coverMix == 1f && s.cover != null) s.oldCover = null
         val l = s.track.lyrics
         if (l != null && l !== s.built) {
             val upgrade = s.items.isNotEmpty()
@@ -304,7 +305,8 @@ class StageView(ctx: Context) : View(ctx) {
         if (s != null) coverX = w * (0.5f - 0.265f * ease(s.split))
         if (cover != null && cover !== coverNow) {
             coverWas = coverNow.takeIf { coverShow > 0.05f }
-            meltWarp = coverWas != null && coverOf !== s.track
+            // the next song of the same album: the cover simply stays where it is
+            meltWarp = coverWas != null && coverOf !== s.track && !cover.looksLike(coverWas)
             coverNow = cover
             coverOf = s.track
             melt = 0f
