@@ -50,6 +50,7 @@ class MainActivity : Activity() {
         stage.deviceName = Settings.name(prefs)
         setContentView(stage)
         if (intent.getBooleanExtra("demo", false)) {
+            Ticks.slow = intent.getIntExtra("slow", 1).toLong().coerceAtLeast(1)
             demo = Demo(stage)
             return
         }

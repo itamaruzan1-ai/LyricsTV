@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import kotlin.math.max
 
 /**
@@ -19,7 +18,7 @@ class Demo(stage: StageView) : Source {
     override val clock = PlayClock()
     override var beat = 0f
     private val main = Handler(Looper.getMainLooper())
-    private val born = SystemClock.elapsedRealtime()
+    private val born = Ticks.now()
     private var rtpBase = 0L
     private var songAt = 0L
 
@@ -48,7 +47,7 @@ class Demo(stage: StageView) : Source {
     }
 
     private fun play(t: Track, seconds: Int) {
-        songAt = SystemClock.elapsedRealtime()
+        songAt = Ticks.now()
         rtpBase += 44_100L * 1000
         clock.onProgress(rtpBase, rtpBase, rtpBase + 44_100L * seconds, songAt)
         track = t
@@ -86,7 +85,7 @@ class Demo(stage: StageView) : Source {
     private var step = 0
     private val tick = object : Runnable {
         override fun run() {
-            val now = SystemClock.elapsedRealtime()
+            val now = Ticks.now()
             val age = now - born - 7000
             if (step == 0 && age > 4000) { step = 1; play(hebrew, 60) }
             if (step == 1 && age > 6200 && hebrew.lyrics == null) { hebrew.lyrics = hebrewWords; hebrew.searched = true }

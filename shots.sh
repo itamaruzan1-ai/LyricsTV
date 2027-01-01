@@ -13,13 +13,11 @@ shot() { # seconds after start, name
   while [ $(( ($(date +%s%N) - S) / 100000000 )) -lt $(( $1 * 10 )) ]; do sleep 0.1; done
   adb exec-out screencap -p > shots/$2.png
 }
-(adb shell screenrecord --size 1280x720 --bit-rate 12000000 --time-limit 19 /sdcard/in.mp4) &
 shot 3 00-opening
 shot 9 01-waiting
 shot 13 02-first-line
 shot 16 03-backing
 shot 20 04-long-line
-wait; adb pull /sdcard/in.mp4 shots/entrance.mp4
 shot 24 05-long-note
 shot 30 06-solo
 shot 36 07-after-solo
@@ -30,3 +28,8 @@ shot 62 10-no-lyrics
 shot 76 11-paused
 adb logcat -d -s AndroidRuntime:E LyricsTV:* > shots/log.txt
 adb shell dumpsys gfxinfo com.ozan.lyricstv | head -40 >> shots/log.txt
+# the entrance, seven times slower, to be sped up again into a smooth film
+adb shell am force-stop com.ozan.lyricstv
+(sleep 1; adb shell am start -n com.ozan.lyricstv/.MainActivity --ez demo true --ei slow 7) &
+adb shell screenrecord --size 1280x720 --bit-rate 8000000 --time-limit 125 /sdcard/in.mp4
+adb pull /sdcard/in.mp4 shots/entrance.mp4

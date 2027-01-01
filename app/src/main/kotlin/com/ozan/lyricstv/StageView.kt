@@ -12,7 +12,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -23,6 +22,13 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
+
+/** The screen's clock. The demo can slow it down to film the animations frame by frame. */
+object Ticks {
+    var slow = 1L
+    private val zero = android.os.SystemClock.elapsedRealtime()
+    fun now(): Long = if (slow == 1L) android.os.SystemClock.elapsedRealtime() else zero + (android.os.SystemClock.elapsedRealtime() - zero) / slow
+}
 
 /** The whole screen: moving cover colours, the cover, and the lyrics. Drawn once per frame. */
 class StageView(ctx: Context) : View(ctx) {
@@ -94,7 +100,7 @@ class StageView(ctx: Context) : View(ctx) {
     private var leaving: Scene? = null
     private var idle = 1f
     private var playScale = 1f
-    private var quietSince = SystemClock.elapsedRealtime()
+    private var quietSince = Ticks.now()
     private var pauseShow = 0f
     private var note: String? = null
     private var noteUntil = 0L
@@ -104,7 +110,7 @@ class StageView(ctx: Context) : View(ctx) {
     fun toast(text: String, sync: Boolean = false) {
         note = text
         noteSync = sync
-        noteUntil = SystemClock.elapsedRealtime() + 1800
+        noteUntil = Ticks.now() + 1800
         invalidate()
     }
 
@@ -162,7 +168,7 @@ class StageView(ctx: Context) : View(ctx) {
     private fun ease(x: Float): Float { val v = x.coerceIn(0f, 1f); return v * v * (3 - 2 * v) }
 
     override fun onDraw(c: Canvas) {
-        val now = SystemClock.elapsedRealtime()
+        val now = Ticks.now()
         val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1000f).coerceIn(0.001f, 0.05f)
         lastFrame = now
         time += dt
@@ -302,7 +308,7 @@ class StageView(ctx: Context) : View(ctx) {
         val split = ease(s.split)
         val cx = w * (0.5f - 0.265f * split)
         val lift = if (out) -(1 - a) * h * 0.05f else (1 - a) * h * 0.06f
-        drawTitles(c, s, cx, lift, a, out)
+        drawTitles(c, s, cx, lift, if (s === entering) a * ease((s.age - 0.35f) / 0.5f) else a, out)
         if (s.items.isNotEmpty()) drawLyrics(c, s, pos, dt, a, out)
         else if (s.searchedAge > 0.4f && !out) {
             val k = ease((s.searchedAge - 0.4f) * 2) * ease((8f - s.searchedAge) / 1.2f) * a
@@ -345,9 +351,10 @@ class StageView(ctx: Context) : View(ctx) {
         if (melt == 1f) coverWas = null
         // a song without a cover: the old one leaves after a moment and a record comes in
         val none = s != null && cover == null && s.age > 1.2f
-        coverShow = near(coverShow, if (s == null || none) 0f else if (coverNow != null) 1f else 0f, 4.5f, dt)
+        val early = s != null && s === entering && s.age < 0.3f
+        coverShow = near(coverShow, if (s == null || none || early) 0f else if (coverNow != null) 1f else 0f, 4.5f, dt)
         vinylShow = near(vinylShow, if (none) 1f else 0f, 4f, dt)
-        if (coverShow == 0f) coverNow = null
+        if (coverShow == 0f && (s == null || none)) coverNow = null
 
         val cy = h * 0.385f
         val beat = service?.beat ?: 0f
@@ -428,7 +435,7 @@ class StageView(ctx: Context) : View(ctx) {
         val clock = service?.clock ?: return
         val total = clock.durationMs
         if (out || total <= 0) return
-        val at = clock.positionMs(SystemClock.elapsedRealtime()).coerceAtMost(total)
+        val at = clock.positionMs(Ticks.now()).coerceAtMost(total)
         val half = w * 0.13f
         val by = y + h * 0.085f
         val t = h * 0.0032f
@@ -650,14 +657,16 @@ class StageView(ctx: Context) : View(ctx) {
         val k = h * 0.3f / 500f
         val x = w / 2 - 800f * k
         val y = h * 0.4f - 245f * k
-        val named = ease((idleAge - 0.7f) / 0.6f) * e
+        // the name and the hint leave quickly, before the cover comes to their place
+        val clear = if (scene != null) ease((a - 0.45f) / 0.5f) else e
+        val named = ease((idleAge - 0.7f) / 0.6f) * clear
         artLogo?.let {
             picture.alpha = (255 * named).toInt()
             rect.set(x + word.left * k, y + word.top * k, x + word.right * k, y + word.bottom * k)
             c.drawBitmap(it, word, rect, picture)
             picture.alpha = 255
         }
-        val help = ease((idleAge - 1.3f) / 0.8f) * e
+        val help = ease((idleAge - 1.3f) / 0.8f) * clear
         howTo(c, h * 0.72f, help)
         label(c, "\u2068$deviceName\u2069", w / 2, h * 0.772f, h * 0.034f, help, true)
     }
@@ -673,6 +682,7 @@ class StageView(ctx: Context) : View(ctx) {
 
     private val bars = Array(3) { Bar() }
     private var entering: Scene? = null
+    private var goals: List<Item> = emptyList()
     /** 0 = the three lines, 1 = words */
     private var turn = 0f
 
@@ -696,8 +706,10 @@ class StageView(ctx: Context) : View(ctx) {
         val px = w * 0.475f
         val ready = s != null && s.items.isNotEmpty()
         val none = s != null && !ready && s.track.searched
-        if (ready && (s?.age ?: 0f) > 0.9f) turn = (turn + dt / 1.25f).coerceAtMost(1f)
-        val next = if (ready) s!!.items.filter { it.main != null && it.end > pos }.take(3) else emptyList()
+        if (ready && (s?.age ?: 0f) > 0.9f) turn = (turn + dt / 1.1f).coerceAtMost(1f)
+        if (!ready) goals = emptyList()
+        else if (goals.isEmpty()) goals = s!!.items.filter { it.main != null && it.end > pos + 500 }.take(3)
+        val next = goals
         for (i in 0..2) {
             val b = bars[i]
             val lit = exp(-(at - i) * (at - i) / 0.22f)
