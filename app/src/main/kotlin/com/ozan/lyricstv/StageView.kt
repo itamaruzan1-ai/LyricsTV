@@ -95,6 +95,7 @@ class StageView(ctx: Context) : View(ctx) {
     private var leaving: Scene? = null
     private var idle = 1f
     private var playScale = 1f
+    private var quietSince = SystemClock.elapsedRealtime()
     private var pauseShow = 0f
     private var note: String? = null
     private var noteUntil = 0L
@@ -191,6 +192,10 @@ class StageView(ctx: Context) : View(ctx) {
 
         val playing = s?.clock?.playing == true
         playScale = near(playScale, if (playing) 1f else 0.9f, 7f, dt)
+        // hold the screen on during music and for three minutes after it; then let the screensaver rest the panel
+        if (playing) quietSince = now
+        val hold = now - quietSince < 180_000
+        if (keepScreenOn != hold) post { keepScreenOn = hold }
         val paused = scene != null && !playing && (scene?.age ?: 0f) > 1.5f
         pauseShow = near(pauseShow, if (paused) 1f else 0f, 7f, dt)
 

@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -99,6 +100,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     override fun onCreate() {
         super.onCreate()
         dacp = Dacp(this)
+        registerReceiver(dreams, IntentFilter(Intent.ACTION_DREAMING_STARTED).apply { addAction(Intent.ACTION_DREAMING_STOPPED) })
         repo = LyricsRepo(cacheDir)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
@@ -188,6 +190,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(dreams)
         stopServer()
         dacp.release()
         session.release()
@@ -215,10 +218,41 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
                 fast += (v - fast) * 0.45f
                 slow += (v - slow) * 0.03f
                 beat = maxOf(beat * 0.86f, if (slow > 0.004f) ((fast / slow - 1.12f) * 1.6f).coerceIn(0f, 1f) else 0f)
-                if (reportedPlaying != clock.playing) report()
+                if (reportedPlaying != clock.playing) {
+                    // the phone was still connected and the screensaver came on during a pause
+                    if (clock.playing && dreaming) comeForward()
+                    report()
+                }
                 main.postDelayed(this, 16)
             } else main.postDelayed(this, 250)
         }
+    }
+
+    /** set by the screen while it is in front */
+    @Volatile var visible = false
+    private var dreaming = false
+    private val dreams = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { dreaming = i.action == Intent.ACTION_DREAMING_STARTED }
+    }
+
+    /** Leaves the screensaver (or a dark screen) and brings the lyrics to the front. */
+    private fun comeForward() {
+        if (!Settings.of(this).getBoolean(Settings.AUTO_OPEN, true)) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            getSystemService(PowerManager::class.java).newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "lyricstv:screen").acquire(10_000)
+        }
+        val open = Runnable {
+            if (!visible && connections > 0) runCatching {
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }.onFailure { Log.w(TAG, "open", it) }
+        }
+        open.run()
+        // a closing screensaver can put the home screen back on top, so look once more
+        main.postDelayed(open, 1500)
     }
 
     private fun commit() {
@@ -278,12 +312,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
     override fun onConnectionInit() {
         main.post {
             connections++
-            if (connections == 1) {
-                if (Settings.of(this).getBoolean(Settings.AUTO_OPEN, true)) runCatching {
-                    startActivity(Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                }
-            }
+            if (connections == 1) comeForward()
         }
     }
 

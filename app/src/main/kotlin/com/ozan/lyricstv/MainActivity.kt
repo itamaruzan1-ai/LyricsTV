@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.view.KeyEvent
@@ -25,6 +26,7 @@ class MainActivity : Activity() {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             service = (b as? PlayerService.LocalBinder)?.service
             stage.service = service
+            service?.visible = front
         }
         override fun onServiceDisconnected(n: ComponentName?) {
             service = null
@@ -34,7 +36,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else @Suppress("DEPRECATION") window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         stage = StageView(this)
         @Suppress("DEPRECATION")
         stage.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -49,6 +55,28 @@ class MainActivity : Activity() {
         }
         PlayerService.start(this)
         bindService(Intent(this, PlayerService::class.java), link, Context.BIND_AUTO_CREATE)
+    }
+
+    private var front = false
+    private var asked = false
+
+    override fun onResume() {
+        super.onResume()
+        front = true
+        service?.visible = true
+        // without this permission Android does not let the app open by itself; ask once
+        if (demo == null && !asked && !prefs.getBoolean("overlay_asked", false) && !android.provider.Settings.canDrawOverlays(this)) {
+            asked = true
+            AlertDialog.Builder(this).setTitle(R.string.overlay_title).setMessage(R.string.overlay_why)
+                .setPositiveButton(R.string.allow) { _, _ -> prefs.edit().putBoolean("overlay_asked", true).apply(); overlay() }
+                .setNegativeButton(R.string.later, null).show()
+        }
+    }
+
+    override fun onPause() {
+        front = false
+        service?.visible = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -141,7 +169,7 @@ class MainActivity : Activity() {
         val rows = arrayOf(
             getString(R.string.set_name, Settings.name(prefs)),
             getString(if (auto) R.string.set_auto_on else R.string.set_auto_off),
-            getString(R.string.set_overlay),
+            getString(if (android.provider.Settings.canDrawOverlays(this)) R.string.set_overlay_on else R.string.set_overlay),
             getString(R.string.set_sync_all),
             getString(R.string.set_sync_reset),
             getString(R.string.set_source, service?.track?.lyrics?.let { it.source + getString(if (it.wordSync) R.string.by_word else R.string.by_line) + if (it.shiftMs != 0L) " (${it.shiftMs}ms)" else "" } ?: "—"),
