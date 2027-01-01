@@ -367,7 +367,7 @@ class StageView(ctx: Context) : View(ctx) {
         if (melt == 1f) coverWas = null
         // a song without a cover: the old one leaves after a moment and a record comes in
         val none = s != null && cover == null && s.age > 1.2f
-        val early = s != null && s === entering && s.age < 0.18f
+        val early = s != null && s === entering && s.age < 0.26f
         coverShow = near(coverShow, if (s == null || none || early) 0f else if (coverNow != null) 1f else 0f, if (s === entering) 6.5f else 4.5f, dt)
         vinylShow = near(vinylShow, if (none) 1f else 0f, 4f, dt)
         if (coverShow == 0f && (s == null || none)) coverNow = null
