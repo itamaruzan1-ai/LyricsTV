@@ -4,6 +4,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -46,7 +47,6 @@ class LightsTest {
     }
 
     @Volatile private var shown = 0 to 0
-    private val fast = Collections.synchronizedList(mutableListOf<JSONObject>())
 
     private fun plain(o: JSONObject): Boolean {
         val p = o.getJSONArray("params")
@@ -60,22 +60,16 @@ class LightsTest {
         return true
     }
 
-    /** "music mode": the lamp calls the app back */
-    private fun callBack(host: String, port: Int) = thread(isDaemon = true) {
-        runCatching { Socket(host, port).use { c -> c.getInputStream().bufferedReader().forEachLine { val o = JSONObject(it); fast += o; plain(o) } } }
-    }
-
     private val yee = Fake { o ->
         val p = o.getJSONArray("params")
         var r: Any = JSONArray(listOf("ok"))
         when (o.getString("method")) {
             "get_prop" -> r = JSONArray((0 until p.length()).map { lamp[p.getString(it)] ?: "" })
-            "set_music" -> if (p.getInt(0) == 1) callBack(p.getString(1), p.getInt(2))
             "bg_set_scene" -> { lamp["bg_power"] = "on"; flow(p.getString(3)) }
             "bg_set_power" -> lamp["bg_power"] = p.getString(0)
             else -> if (!plain(o)) throw AssertionError(o.toString())
         }
-        listOf(JSONObject("""{"method":"props","params":{"x":"1"}}"""), JSONObject().put("id", o.get("id")).put("result", r))
+        listOf(JSONObject("""{"method":"props","params":{"bg_flowing":"1"}}"""), JSONObject().put("id", o.get("id")).put("result", r))
     }
     private val cozy = Fake { o ->
         val msg = o.getJSONObject("msg")
@@ -118,141 +112,147 @@ class LightsTest {
         assertNull(CeilingRing.probe("127.0.0.1", 9))
     }
 
+    private fun to(rgb: Int, part: Float = 1f, ms: Int = 200): (Int) -> List<Stage> = { listOf(Stage(Glow(rgb, (it * part).toInt()), ms)) }
+    private val song = intArrayOf(0xFF4000, 0x0040FF, 0x00FF40)
+    private var saved: String? = null
+    private var hands = 0
+    private fun onRing() = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100, hand = { hands++ })
+    private fun reported(c: Int) = lamp["bg_rgb"] == "$c"
+
     @Test fun roomFollowsTheMusicAndComesBack() {
-        var savedA: String? = null
-        var savedB: String? = null
-        val a = LightKeeper("ring", ring, { savedA }, { savedA = it }, glideMs = 300)
-        val b = LightKeeper("strip", strip, { savedB }, { savedB = it }, glideMs = 500)
-        a.paint(1, 0xFF4000, null); b.paint(1, 0x0040FF, null)
-        wait("ring") { lamp["bg_rgb"] == "${0xFF4000}" && savedA?.contains("ours") == true }
-        wait("strip") { led["1"] == 1 && led["4"] == 500 && led["5"] == 225 && savedB?.contains("ours") == true }
-        // the ring keeps the brightness it had, and gets everything in one command
+        var other: String? = null
+        val a = onRing()
+        val b = LightKeeper("strip", strip, { other }, { other = it }, glideMs = 100)
+        a.move(1, song, moves = to(0xFF4000)); b.move(1, song, moves = to(0x0040FF))
+        wait("ring") { reported(0xFF4000) }
+        wait("strip") { led["1"] == 1 && led["4"] == 500 && led["5"] == 225 }
+        // as bright as it was before, colour and brightness in one command
         assertEquals("35", lamp["bg_bright"])
         assertEquals(1, yee.heard.count { it.getString("method") == "bg_start_cf" })
-        // the strip went there step by step
-        assertTrue(cozy.heard.count { it.getInt("cmd") == 3 } >= 2)
-        a.paint(1, CoverColours.WARM.rgb, CoverColours.WARM.bright)
-        wait("grey cover") { lamp["bg_bright"] == "18" && savedA?.contains("ours") == true }
+        // the strip is told once and then left alone to glide
+        assertEquals(1, cozy.heard.count { it.getInt("cmd") == 3 })
+        for (i in 1..3) {
+            Thread.sleep(700)
+            a.move(1, moves = to(song[i % 3], if (i % 2 == 0) 1f else 0.5f)); b.move(1, moves = to(song[(i + 1) % 3], if (i % 2 == 0) 0.5f else 1f))
+            wait("way $i") { shown.first == song[i % 3] }
+        }
+        Thread.sleep(600)
+        assertEquals(0, hands)
         a.end(); b.end()
-        wait("ring back") { lamp["bg_rgb"] == "255" && lamp["bg_bright"] == "35" && savedA == null }
-        wait("strip back") { led["1"] == 0 && led["5"] == 120 && led["6"] == 900 && led["4"] == 800 && savedB == null }
-        // the main light was never touched
-        assertTrue(yee.heard.all { it.getString("method").let { m -> m == "get_prop" || m == "set_music" || m.startsWith("bg_") } })
+        wait("ring back") { reported(255) && lamp["bg_bright"] == "35" && saved == null }
+        wait("strip back") { led["1"] == 0 && led["5"] == 120 && led["6"] == 900 && led["4"] == 800 && other == null }
+        assertTrue(yee.heard.all { it.getString("method").let { m -> m == "get_prop" || m.startsWith("bg_") } })
         assertEquals("on", lamp["main_power"])
         a.close(); b.close()
     }
 
-    @Test fun aHandOnTheLightWins() {
-        var saved: String? = null
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        a.paint(1, 0xFF4000, null)
-        wait("first") { saved?.contains("ours") == true }
-        lamp["bg_rgb"] = "65280"
-        a.paint(1, 0x0000FF, null)
-        wait("let go") { saved == null }
-        a.paint(1, 0xFF00FF, null)
+    /** The lamp app glides first and says it plainly afterwards. Whatever it chose has to stay. */
+    @Test fun theLampAppIsTheMaster() {
+        val a = onRing()
+        a.move(1, song, moves = to(0xFF4000))
+        wait("first") { reported(0xFF4000) }
+        Thread.sleep(500)
+        plain(JSONObject("""{"method":"bg_set_rgb","params":[16777215,"sudden",0]}"""))
+        plain(JSONObject("""{"method":"bg_set_bright","params":[80,"sudden",0]}"""))
+        a.move(1, moves = to(0x0040FF))
+        wait("let go") { saved == null && hands == 1 }
+        a.move(1, moves = to(0x00FF40))
         a.end()
         Thread.sleep(600)
-        assertEquals("65280", lamp["bg_rgb"])
-        // the next time of playing it joins again, and the chosen colour is what comes back
-        a.paint(2, 0xFF00FF, null)
-        wait("next visit") { lamp["bg_rgb"] == "${0xFF00FF}" && saved?.contains("ours") == true }
+        assertTrue(reported(0xFFFFFF))
+        assertEquals(0xFFFFFF to 80, shown)
+        // called back, it joins again, and the chosen light is what comes back at the end
+        a.move(2, song, moves = to(0x0040FF))
+        wait("again") { reported(0x0040FF) }
         a.end()
-        wait("back") { lamp["bg_rgb"] == "65280" && saved == null }
+        wait("back") { reported(0xFFFFFF) && lamp["bg_bright"] == "80" && saved == null }
         a.close()
+    }
+
+    @Test fun turningTheLightOffIsObeyed() {
+        val a = onRing()
+        a.move(1, song, moves = to(0xFF4000))
+        wait("first") { reported(0xFF4000) }
+        Thread.sleep(500)
+        lamp["bg_power"] = "off"
+        a.move(1, moves = to(0x0040FF))
+        wait("let go") { hands == 1 }
+        a.end()
+        Thread.sleep(300)
+        assertEquals("off", lamp["bg_power"])
+        // the strip as well
+        led["1"] = 1
+        var gone = 0
+        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 100, hand = { gone++ })
+        b.move(1, song, moves = to(0x0040FF))
+        wait("strip") { led["5"] == 225 }
+        Thread.sleep(400)
+        led["5"] = 30; led["6"] = 500
+        b.move(1, moves = to(0xFF4000))
+        wait("strip let go") { gone == 1 }
+        assertEquals(30, led["5"])
+        a.close(); b.close()
     }
 
     @Test fun aRestartInTheMiddleStillBringsTheLightBack() {
-        var saved: String? = null
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        a.paint(1, 0xFF4000, null)
-        wait("painted") { saved?.contains("ours") == true }
+        val a = onRing()
+        a.move(1, song, moves = to(0xFF4000))
+        wait("painted") { reported(0xFF4000) }
+        Thread.sleep(300)
         a.close()
-        val b = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        wait("back") { lamp["bg_rgb"] == "255" && saved == null }
+        val b = onRing()
+        wait("back") { reported(255) && saved == null }
         b.close()
     }
 
-    @Test fun offRingRisesAndGoesOffAgain() {
-        lamp["bg_power"] = "off"
-        var saved: String? = null
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        a.paint(1, 0xFF4000, null)
-        wait("on") { lamp["bg_power"] == "on" && lamp["bg_bright"] == "50" && saved?.contains("ours") == true }
-        a.end()
-        wait("off") { lamp["bg_power"] == "off" && saved == null }
-        // straight to dark: no other colour was shown on the way
-        assertEquals("${0xFF4000}", lamp["bg_rgb"])
-        a.close()
-    }
-
     @Test fun theEndIsAsChosen() {
-        var saved: String? = null
+        lamp["bg_power"] = "off"
         led["1"] = 1
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 300)
-        a.paint(1, 0xFF4000, null); b.paint(1, 0x0040FF, null)
-        wait("painted") { saved?.contains("ours") == true && led["5"] == 225 }
-        Thread.sleep(1200)
-        a.end(End.STAY); b.end(End.OFF)
+        val a = onRing()
+        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 100)
+        a.move(1, song, moves = to(0xFF4000)); b.move(1, song, moves = to(0x0040FF))
+        wait("on") { lamp["bg_power"] == "on" && reported(0xFF4000) && lamp["bg_bright"] == "50" && led["5"] == 225 }
+        Thread.sleep(500)
+        a.end(); b.end(End.OFF)
+        wait("off") { lamp["bg_power"] == "off" && saved == null }
         wait("strip dark, its old colour kept") { led["1"] == 0 && led["5"] == 120 && led["4"] == 800 }
-        wait("ring stays") { saved == null }
-        assertEquals("${0xFF4000}", lamp["bg_rgb"])
-        assertEquals("on", lamp["bg_power"])
-        a.close(); b.close()
+        b.close()
+        a.close()
     }
 
     @Test fun aDeadLightHoldsNothingUp() {
         var sought = 0
         val a = LightKeeper("dead", CeilingRing({ "127.0.0.1" }, 9), { null }, { }, { sought++ }, glideMs = 100, retryMs = 50)
         val t = System.nanoTime()
-        repeat(50) { a.paint(1, it, null) }
+        repeat(50) { i -> a.move(1, song, moves = to(i)) }
         assertTrue((System.nanoTime() - t) / 1e6 < 200)
         wait("looked for it") { sought > 0 }
         a.close()
-        assertFalse(sought == 0)
     }
 
-    @Test fun theBeatMovesBothLightsAndNeverTurnsThemOff() {
-        var saved: String? = null
-        led["1"] = 1
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 250)
-        a.paint(1, 0xFF4000, null, least = 40); b.paint(1, 0x0040FF, null)
-        wait("painted") { saved?.contains("ours") == true }
-        Thread.sleep(1000)
-        for (i in 0 until 12) {
-            val c = if (i / 4 % 2 == 0) 0xFF4000 else 0x00FF40
-            a.beat(1, c, 1f, 0.6f, 200); b.beat(1, c, 1f, 0.6f, 200)
-            Thread.sleep(250)
+    /** Soft ways, never dark, no flashing, the two lights never alike for long, and always new colours. */
+    @Test fun theDanceIsSoftAndNeverStandsStill() {
+        val shades = CoverColours.shades(intArrayOf(0xFF4000, 0x0040FF))
+        assertEquals(6, shades.size)
+        for (how in Rhythm.entries) for (bpm in intArrayOf(0, 62, 90, 128, 175)) {
+            val period = if (bpm == 0) 0f else 60_000f / bpm
+            val many = if (bpm == 0) 0 else Dance.beats(how, period)
+            val seen = HashSet<Int>()
+            for (turn in 1..48) {
+                val was = Dance.place(turn - 1, shades, how, 0.7f)
+                val now = Dance.place(turn, shades, how, 0.7f)
+                seen += now.first.rgb
+                val l = Dance.sway(was.first, now.first, 50, false, how, period, many)
+                assertTrue(l.all { it.glow.bright >= 8 && it.ms >= 50 })
+                val whole = l.sumOf { it.ms }
+                assertTrue("$how $bpm $whole", whole >= 750)
+                if (many > 0) assertTrue("$how $bpm: busy to the end", whole <= many * period)
+                // ups and downs in a second
+                assertTrue(l.size / 2f / (whole / 1000f) < 3f || l.size < 3)
+                for (i in 1 until l.size) assertTrue(abs(l[i].glow.bright - l[i - 1].glow.bright) <= 34)
+            }
+            assertEquals(6, seen.size)
         }
-        assertTrue("fast line used: ${fast.size}", fast.size >= 9)
-        assertEquals(24, shown.second)
-        assertTrue(fast.filter { it.getString("method") == "bg_start_cf" }.all { it.getJSONArray("params").getString(2).split(",").chunked(4).all { s -> s[3].toInt() >= 20 } })
-        assertTrue(cozy.heard.filter { it.getInt("cmd") == 3 }.all { it.getJSONObject("msg").getJSONObject("data").getInt("1") == 1 })
-        // a hand on the lamp in the middle of the beat
-        lamp["bg_rgb"] = "${0xFFFFFF}"
-        Thread.sleep(1200)
-        a.beat(1, 0xFF4000, 1f, 0.6f, 200)
-        wait("let go") { saved == null }
-        a.beat(1, 0x00FF40, 1f, 0.6f, 200)
-        a.end()
-        Thread.sleep(500)
-        assertEquals("${0xFFFFFF}", lamp["bg_rgb"])
-        b.end()
-        wait("strip back") { led["5"] == 120 && led["4"] == 800 && led["1"] == 1 }
-        a.close(); b.close()
-    }
-
-    @Test fun afterTheBeatTheRoomComesBack() {
-        var saved: String? = null
-        val a = LightKeeper("ring", ring, { saved }, { saved = it }, glideMs = 100)
-        a.paint(1, 0xFF4000, null)
-        wait("painted") { saved?.contains("ours") == true }
-        for (c in intArrayOf(0x00FF40, 0xFF4000, 0x00FF40)) { a.beat(1, c, 1f, 1f, 200); Thread.sleep(200) }
-        a.end()
-        wait("back") { lamp["bg_rgb"] == "255" && lamp["bg_bright"] == "35" && saved == null }
-        a.close()
     }
 
     @Test fun switchesStayReadable() {

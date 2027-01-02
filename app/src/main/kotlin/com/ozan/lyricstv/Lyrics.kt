@@ -21,6 +21,24 @@ data class LyricLine(
 
 data class Lyrics(val lines: List<LyricLine>, val source: String, val rank: Int, val shiftMs: Long = 0) {
     val wordSync: Boolean get() = lines.any { it.words.size > 1 }
+
+    companion object {
+        /** How long a word of this song usually takes. */
+        fun usual(lines: List<LyricLine>): Long {
+            val all = lines.flatMap { l -> l.words.map { it.end - it.start } }.sorted()
+            return if (all.isEmpty()) 400 else all[all.size / 2]
+        }
+
+        /**
+         * Does the singer stay on this word? 0 for one that passes, up to 1. It has to be long by
+         * itself, long for this song, and not only because it has many letters.
+         */
+        fun held(w: Word, usual: Long): Float {
+            val span = w.end - w.start
+            val least = maxOf(1000L, usual * 19 / 10, (w.to - w.from) * 150L)
+            return if (span < least) 0f else (0.5f + (span - least) / 1200f).coerceAtMost(1f)
+        }
+    }
 }
 
 /** One syllable as providers deliver it. */

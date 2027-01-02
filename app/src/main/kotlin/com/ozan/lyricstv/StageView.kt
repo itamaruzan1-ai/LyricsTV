@@ -76,11 +76,11 @@ class StageView(ctx: Context) : View(ctx) {
     // ---------- lyrics prepared for drawing ----------
 
     /** [base] is where the letters stand; [cuts] the letters and [edge] how far each begins from the start of the word. */
-    private class Spot(val word: Word, val box: RectF, val row: Int, val rtl: Boolean, val base: Float, val cuts: IntArray, val edge: FloatArray) {
+    private class Spot(val word: Word, val box: RectF, val row: Int, val rtl: Boolean, val base: Float, val cuts: IntArray, val edge: FloatArray,
+                       /** 0 for a word that passes, up to 1 for one the singer stays on */
+                       val held: Float) {
         /** a word in one piece, whose letters can move by themselves */
         val free get() = cuts.isNotEmpty()
-        /** 0 for a word that passes, 1 for one the singer stays on */
-        val held = ((word.end - word.start - 800) / 800f).coerceIn(0f, 1f)
     }
 
     private class Item(val start: Long, val end: Long, val line: LyricLine?, val main: StaticLayout?, val spots: List<Spot>,
@@ -158,7 +158,7 @@ class StageView(ctx: Context) : View(ctx) {
             val edge = FloatArray(cuts.size) { i -> l.paint.getRunAdvance(line.text, it.from, it.to, l.getLineStart(row), l.getLineEnd(row), rtl, cuts[i]) }
             // a word broken over two rows, or mixed directions inside it: it stays where it is
             val whole = row == l.getLineForOffset(it.to - 1) && edge.isNotEmpty() && abs(edge.last() - r.width()) < 2.5f
-            Spot(it, r, row, rtl, l.getLineBaseline(row).toFloat(), if (whole) cuts else IntArray(0), edge)
+            Spot(it, r, row, rtl, l.getLineBaseline(row).toFloat(), if (whole) cuts else IntArray(0), edge, Lyrics.held(it, usual))
         }
     }
 
@@ -170,7 +170,11 @@ class StageView(ctx: Context) : View(ctx) {
         return (w.from..w.to).filter { it == w.from || it == w.to || b.isBoundary(it) }.toIntArray()
     }
 
+    /** how long a word of this song usually takes */
+    private var usual = 400L
+
     private fun build(lyrics: Lyrics): List<Item> {
+        usual = Lyrics.usual(lyrics.lines)
         val out = mutableListOf<Item>()
         var heard = 0L
         val gap = h * 0.036f
@@ -673,25 +677,23 @@ class StageView(ctx: Context) : View(ctx) {
             if (alpha * g > 0.01f) drawSteady(c, l, p, spots, pos, alpha * g)
             return
         }
-        // every word is drawn by itself: once sung it stands a little higher, and stays there
+        // words that pass stand still and only light up; a word the singer stays on comes alive
         val sung = alpha * (0.3f + 0.7f * g)
         val over = ((sung - rest) / (1 - rest).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-        val em = p.textSize
         for (sp in spots) {
             val since = pos - sp.word.start
             val span = (sp.word.end - sp.word.start).coerceAtLeast(1)
-            val up = 0.045f * em * g * ease(since / max(span.toFloat(), 380f))
             if (sp.held > 0f && since > 0 && since < span + 1500) {
-                drawHeld(c, l, p, sp, since.toFloat(), span.toFloat(), rest, sung, over, up, g)
+                drawHeld(c, l, p, sp, since.toFloat(), span.toFloat(), rest, sung, over, g)
                 continue
             }
             val done = since >= span
             p.alpha = (255 * if (done) sung else rest).toInt()
-            run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base - up)
+            run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base)
             if (!done && since > 0) {
                 sweepOver(p, sp, since / span.toFloat(), 0f)
                 p.alpha = (255 * over).toInt()
-                run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base - up)
+                run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base)
                 p.shader = null
             }
         }
@@ -723,7 +725,7 @@ class StageView(ctx: Context) : View(ctx) {
      * A word the singer stays on. As the voice reaches a letter it grows, rises and glows, the
      * others make room for it, and then it slowly comes to rest: a wave through the word.
      */
-    private fun drawHeld(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, since: Float, span: Float, rest: Float, sung: Float, over: Float, up: Float, g: Float) {
+    private fun drawHeld(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, since: Float, span: Float, rest: Float, sung: Float, over: Float, g: Float) {
         val n = (sp.cuts.size - 1).coerceAtMost(lift.size)
         val em = p.textSize
         val wide = sp.edge.last().coerceAtLeast(1f)
@@ -746,7 +748,7 @@ class StageView(ctx: Context) : View(ctx) {
             val move = if (sp.rtl) extra / 2 - gone - own / 2 else -extra / 2 + gone + own / 2
             gone += own
             val x = if (sp.rtl) sp.box.right - sp.edge[i + 1] else sp.box.left + sp.edge[i]
-            val y = sp.base - up - 0.05f * em * lift[i]
+            val y = sp.base - 0.06f * em * lift[i]
             c.save()
             c.translate(move, 0f)
             c.scale(k, k, x + w / 2, y)

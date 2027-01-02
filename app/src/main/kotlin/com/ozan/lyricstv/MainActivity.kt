@@ -27,6 +27,7 @@ class MainActivity : Activity() {
             service = (b as? PlayerService.LocalBinder)?.service
             stage.service = service
             service?.visible = front
+            service?.party?.onFree = { runOnUiThread { stage.over.bubble(getString(R.string.party_free), false, 3500) } }
         }
         override fun onServiceDisconnected(n: ComponentName?) {
             service = null
@@ -220,7 +221,10 @@ class MainActivity : Activity() {
         add(Row(getString(R.string.party), R.drawable.i_spark, getString(R.string.party_note), on = Party.on(prefs)) { party() })
         val now = Party.rhythm(prefs)
         fun card(r: Rhythm, title: Int, note: Int, icon: Int) =
-            Card(getString(title), getString(note), stage.rhythms[r.ordinal], icon, r == now) { Party.setRhythm(prefs, r) }
+            Card(getString(title), getString(note), stage.rhythms[r.ordinal], icon, r == now) {
+                Party.setRhythm(prefs, r)
+                service?.party?.again()
+            }
         val lit = Party.on(prefs)
         add(Row("cards", cards = listOf(
             card(Rhythm.CALM, R.string.rhythm_calm, R.string.rhythm_calm_note, R.drawable.i_slow),
@@ -279,7 +283,10 @@ class MainActivity : Activity() {
     /** Lights in the room follow the covers. Chosen on every TV apart, and off until someone turns it on. */
     private fun party() {
         val on = Party.on(prefs)
+        val p = service?.party
         when {
+            // the room was given away during this song: a press calls the party back
+            on && p?.free == true -> { p.again(); turnParty(true) }
             on -> turnParty(false)
             Party.known(prefs) || demo != null -> turnParty(true)
             else -> seek()

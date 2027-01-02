@@ -58,6 +58,7 @@
     <string name="end_off">כיבוי האורות</string>
     <string name="end_stay">להשאיר את הצבע</string>
     <string name="party_on">חגיגה בחדר הופעלה</string>
+    <string name="party_free">התאורה בשליטה שלך · לחיצה ארוכה מחזירה את החגיגה</string>
     <string name="party_off">חגיגה בחדר כובתה</string>
     <string name="party_search">מחפש את האורות בחדר…</string>
     <string name="party_which">איזה אור מאחורי הטלוויזיה?</string>

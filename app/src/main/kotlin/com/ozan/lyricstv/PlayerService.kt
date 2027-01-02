@@ -225,11 +225,11 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
             if (connections > 0 && party.listening) {
                 val now = SystemClock.elapsedRealtime()
                 if (!clock.playing) tracker.reset()
-                else if (tracker.tick(NativeBridge.nativeServerAudioBass(h), now)) party.beat(tracker.strength, now)
+                else if (tracker.tick(NativeBridge.nativeServerAudioBass(h), now)) party.beat(tracker.strength, tracker.period, now)
             }
             if (connections > 0) {
                 val now = SystemClock.elapsedRealtime()
-                val switched = clock.tick(NativeBridge.nativeServerAudioPlayhead(h), now)
+                val switched = clock.tick(NativeBridge.nativeServerAudioPlayhead(h), now, NativeBridge.nativeServerAudioLevel(h) > 0.00003f)
                 if (switched) {
                     switchedAt = now
                     if (next != null) commit()

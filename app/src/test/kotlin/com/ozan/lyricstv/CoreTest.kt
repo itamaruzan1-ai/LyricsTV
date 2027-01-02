@@ -254,4 +254,16 @@ class CoreTest {
         while (t < again + 2000) { c.tick(next + ((t - again) * 44.1).toLong(), t); t += 16 }
         assertEquals((t - 16 - again).toDouble(), c.positionMs(t - 16).toDouble(), 40.0)
     }
+
+    @Test fun onlyHeldWordsFloat() {
+        fun w(ms: Long, letters: Int = 4) = Word(0, ms, 0, letters)
+        val usual = Lyrics.usual(listOf(LyricLine(0, 9, "x", listOf(w(300), w(350), w(400), w(450), w(2500)))))
+        assertEquals(400L, usual)
+        assertTrue(Lyrics.held(w(400), usual) == 0f)
+        assertTrue(Lyrics.held(w(900), usual) == 0f)
+        assertTrue(Lyrics.held(w(1100, 9), usual) == 0f)
+        assertTrue(Lyrics.held(w(1500), usual) > 0.5f)
+        // in a slow song a second is nothing special
+        assertTrue(Lyrics.held(w(1200), 800) == 0f)
+    }
 }
