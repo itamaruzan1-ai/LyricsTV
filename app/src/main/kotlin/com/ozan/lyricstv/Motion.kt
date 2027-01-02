@@ -1,12 +1,13 @@
 package com.ozan.lyricstv
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
 import android.util.Log
-import android.view.Surface
 import android.view.TextureView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -35,8 +36,7 @@ object Playlist {
             if (abs(w - h) > w / 20) return@mapIndexedNotNull null
             Choice(at(base, uri), w, Regex("[:,]BANDWIDTH=(\\d+)").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
         }
-        // a little smaller than wanted is better than much larger
-        val enough = all.filter { it.side >= want * 0.88 }
+        val enough = all.filter { it.side >= want }
         return enough.minWithOrNull(compareBy({ it.side }, { -it.rate })) ?: all.maxByOrNull { it.side }
     }
 
@@ -133,54 +133,47 @@ class MotionCovers(context: Context) {
 }
 
 /** Plays one silent film again and again into [view]. Whatever goes wrong, the still cover stays. */
-class MotionPlayer(val view: TextureView) : TextureView.SurfaceTextureListener {
-    private var player: MediaPlayer? = null
-    private var surface: Surface? = null
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class MotionPlayer(private val view: TextureView) {
+    private var player: ExoPlayer? = null
     var file: File? = null
         private set
     private var failed: File? = null
-    private var ready = false
-    private var running = false
     /** pictures have arrived */
     var alive = false
         private set
-
-    init { view.surfaceTextureListener = this }
 
     /** Called with every frame of the screen. */
     fun show(f: File?, play: Boolean) {
         if (f != file) { stop(); file = f }
         if (f == null || f == failed) return
-        if (player == null && surface != null) begin(f)
-        if (ready && play != running) runCatching { if (play) player?.start() else player?.pause(); running = play }
+        val p = player ?: begin(f)
+        if (p.playWhenReady != play) p.playWhenReady = play
     }
 
-    private fun begin(f: File) {
-        val p = MediaPlayer()
+    private fun begin(f: File): ExoPlayer {
+        // it has no sound, and little of it is held in memory
+        val load = DefaultLoadControl.Builder().setBufferDurationsMs(1500, 3000, 300, 300).build()
+        val p = ExoPlayer.Builder(view.context).setLoadControl(load).build()
         player = p
-        runCatching {
-            p.setDataSource(f.path)
-            p.setSurface(surface)
-            p.isLooping = true
-            p.setVolume(0f, 0f)
-            p.setOnPreparedListener { if (it === player) ready = true }
-            p.setOnErrorListener { it, a, b ->
-                if (it === player) { Log.i("LyricsTV", "motion: cannot play $a $b"); stop(); failed = f; f.delete() }
-                true
+        p.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() { if (p === player) { alive = true; Log.i("LyricsTV", "motion: plays") } }
+            override fun onPlayerError(e: PlaybackException) {
+                Log.i("LyricsTV", "motion: cannot play ${e.errorCodeName}")
+                if (p === player) { failed = f; stop() }
             }
-            p.prepareAsync()
-        }.onFailure { stop(); failed = f }
+        })
+        p.volume = 0f
+        p.repeatMode = Player.REPEAT_MODE_ONE
+        p.setVideoTextureView(view)
+        p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(f)))
+        p.prepare()
+        return p
     }
 
-    fun stop() {
-        ready = false
-        running = false
+    private fun stop() {
         alive = false
-        player?.let { p -> player = null; runCatching { p.release() } }
+        player?.release()
+        player = null
     }
-
-    override fun onSurfaceTextureAvailable(t: SurfaceTexture, w: Int, h: Int) { surface = Surface(t) }
-    override fun onSurfaceTextureSizeChanged(t: SurfaceTexture, w: Int, h: Int) {}
-    override fun onSurfaceTextureDestroyed(t: SurfaceTexture): Boolean { stop(); surface?.release(); surface = null; return true }
-    override fun onSurfaceTextureUpdated(t: SurfaceTexture) { if (running) alive = true }
 }

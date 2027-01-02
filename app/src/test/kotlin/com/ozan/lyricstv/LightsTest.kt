@@ -309,8 +309,8 @@ better.m3u8
 #EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=9000000,CODECS="avc1.64001f",RESOLUTION=2160x2160
 huge.m3u8"""
         val c = Playlist.choose(m, "https://a.apple.com/x/y/all.m3u8", 540)!!
-        assertEquals("https://a.apple.com/x/y/small.m3u8", c.url)
-        assertEquals(768, Playlist.choose(m, "https://a.apple.com/x/y/all.m3u8", 700)!!.side)
+        assertEquals("https://a.apple.com/x/y/better.m3u8", c.url)
+        assertEquals(486, Playlist.choose(m, "https://a.apple.com/x/y/all.m3u8", 400)!!.side)
         val one = "#EXTM3U\n#EXT-X-MAP:URI=\"f.mp4\",BYTERANGE=\"900@0\"\n#EXTINF:3,\n#EXT-X-BYTERANGE:5@900\nf.mp4\n#EXTINF:3,\nf.mp4\n"
         assertEquals(listOf("https://a.apple.com/x/f.mp4"), Playlist.pieces(one, "https://a.apple.com/x/q.m3u8"))
     }
