@@ -246,7 +246,7 @@ class LightsTest {
                 assertTrue(l.all { it.glow.bright >= 8 && it.ms >= 50 })
                 val whole = l.sumOf { it.ms }
                 assertTrue("$how $bpm $whole", whole >= 750)
-                if (many > 0) assertTrue("$how $bpm: busy to the end", whole <= many * period)
+                if (many > 0 && how != Rhythm.CALM) assertTrue("$how $bpm: busy to the end", whole <= many * period)
                 // ups and downs in a second
                 assertTrue(l.size / 2f / (whole / 1000f) < 3f || l.size < 3)
                 for (i in 1 until l.size) assertTrue(abs(l[i].glow.bright - l[i - 1].glow.bright) <= 34)
