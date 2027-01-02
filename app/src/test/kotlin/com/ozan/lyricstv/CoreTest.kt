@@ -197,4 +197,61 @@ class CoreTest {
         for (ms in 0L..20_000L step 16) if (t.tick(0.1f, ms)) n++
         assertTrue("$n", n < 3)
     }
+
+    /** However the phone counts after a pause, the words are right at once. */
+    @Test fun afterAPauseTheWordsAreRightAtOnce() {
+        // the phone's count: goes on from the same place, or has run on during the pause
+        for (jump in longArrayOf(0, 44_100L * 7, 44_100L * 60)) {
+            // and it tells the new place during the pause, with the sound, later, or never
+            for (told in longArrayOf(-1500, 0, 900, 2500, 99_999)) {
+                if (jump == 0L && told != 99_999L) continue
+                for (known in listOf(true, false)) {
+                    val c = PlayClock()
+                    val start = 1000L
+                    c.onProgress(start, start, start + 44_100 * 200, 1000)
+                    var t = 1000L
+                    while (t < 11_000) { c.tick(start + ((t - 1000) * 44.1).toLong(), t, if (known) true else null); t += 16 }
+                    val stop = start + 441_000
+                    while (t < 18_000) {
+                        if (told == -1500L && t in 16_500..16_515) c.onProgress(start + jump, stop + jump, start + jump + 44_100 * 200, t)
+                        c.tick(stop, t, if (known) false else null)
+                        t += 16
+                    }
+                    assertFalse(c.playing)
+                    assertEquals(10_000.0, c.positionMs(t).toDouble(), 40.0)
+                    var worst = 0.0
+                    var said = false
+                    while (t < 24_000) {
+                        val since = t - 18_000
+                        if (!said && told in 0..since) {
+                            said = true
+                            val cur = stop + jump + (since * 44.1).toLong()
+                            c.onProgress(start + jump, cur, start + jump + 44_100 * 200, t)
+                        }
+                        c.tick(stop + jump + (since * 44.1).toLong(), t, if (known) true else null)
+                        if (since > 260) worst = maxOf(worst, abs(c.positionMs(t) - (10_000.0 + since)))
+                        t += 16
+                    }
+                    assertTrue("jump $jump told $told known $known: off by $worst", worst < 170)
+                }
+            }
+        }
+    }
+
+    @Test fun anotherSongDuringAPause() {
+        val c = PlayClock()
+        c.onProgress(0, 0, 44_100 * 100, 1000)
+        var t = 1000L
+        while (t < 6000) { c.tick(((t - 1000) * 44.1).toLong(), t); t += 16 }
+        val stop = 220_500L
+        while (t < 9000) { c.tick(stop, t); t += 16 }
+        val next = 9_000_000L
+        c.onProgress(next, next, next + 44_100 * 50, t)
+        assertTrue(c.tick(stop, t))
+        assertEquals(0L, c.positionMs(t))
+        assertEquals(50_000L, c.durationMs)
+        val again = t
+        while (t < again + 2000) { c.tick(next + ((t - again) * 44.1).toLong(), t); t += 16 }
+        assertEquals((t - 16 - again).toDouble(), c.positionMs(t - 16).toDouble(), 40.0)
+    }
 }

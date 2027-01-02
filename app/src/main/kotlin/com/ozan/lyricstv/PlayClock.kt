@@ -23,6 +23,11 @@ class PlayClock {
     private var everPlayed = false
     private var est = 0.0
     private var estAt = 0L
+    /** the timestamp at which the sound stood still, and when it started again */
+    private var restHeard = 0L
+    private var againAt = 0L
+    /** the phone may count on during a pause; until it says where the song is now, we know it ourselves */
+    private var shift = 0.0
 
     var playing = false
         private set
@@ -44,10 +49,11 @@ class PlayClock {
 
     /**
      * Feed the timestamp being heard now (-1 = unknown), a few dozen times a second.
+     * [sounding]: whether anything but silence leaves the speakers, if that is known.
      * Returns true when the listener has just crossed into a new range (new song or a seek).
      */
     @Synchronized
-    fun tick(heard: Long, now: Long): Boolean {
+    fun tick(heard: Long, now: Long, sounding: Boolean? = null): Boolean {
         val dt = if (estAt == 0L) 0L else now - estAt
         if (heard >= 0) {
             if (lastHeard < 0) {
@@ -62,7 +68,8 @@ class PlayClock {
             if (moved < (now - markAt) * 0.4 && moved > -JUMP_MS) {
                 playing = false
                 stoppedAt = now
-                rest = moved / 2 + diff(markHeard, current?.start ?: markHeard) / RATE
+                rest = moved / 2 + diff(markHeard, current?.start ?: markHeard) / RATE - shift
+                restHeard = lastHeard
                 ahead = 0
             }
             markHeard = lastHeard
@@ -71,11 +78,26 @@ class PlayClock {
 
         var switched = false
         pending?.let { p ->
-            // the next song is announced before its first note is heard: wait for the note
             val reached = heard >= 0 && diff(heard, p.curr) >= -SLACK
-            if (current == null || reached || now - p.at > MAX_WAIT_MS) {
+            if (everPlayed && !playing && current != null) {
+                // told during a pause: nothing old is left to be heard, so it counts at once
                 current = p
                 pending = null
+                shift = 0.0
+                val at = diff(p.curr, p.start) / RATE
+                // another place or another song; otherwise the words stay exactly where they stopped
+                if (abs(at - rest) > ELSEWHERE_MS) {
+                    rest = at
+                    est = at
+                    switched = true
+                }
+            } else if (current == null || reached || now - p.at > MAX_WAIT_MS ||
+                // just after a pause everything that is heard is new already
+                againAt != 0L && now - againAt < FRESH_MS && heard >= 0 && diff(heard, p.start) >= -SLACK) {
+                // the next song is announced before its first note is heard: otherwise wait for the note
+                current = p
+                pending = null
+                shift = 0.0
                 switched = true
             }
         }
@@ -83,26 +105,34 @@ class PlayClock {
         val c = current
         if (c != null && lastHeard >= 0) {
             val measured = diff(lastHeard, c.start) / RATE
-            if (switched) rest = measured
             if (!playing && heard >= 0) {
-                // starts again only after several measurements well past the resting point
-                ahead = if (abs(measured - rest) > START_MS) ahead + 1 else 0
-                if (ahead >= 3 || everPlayed.not()) {
+                val moved = abs(diff(lastHeard, restHeard) / RATE)
+                // starts again after several measurements well past the resting point, or at once when it is heard
+                ahead = if (moved > START_MS || sounding == true && moved > HEARD_MS) ahead + 1 else 0
+                if (ahead >= (if (sounding == true) 2 else 3) || everPlayed.not()) {
                     playing = true
+                    if (everPlayed) {
+                        againAt = now
+                        // the count has run on while nothing played: go on from where the song stopped
+                        shift = if (abs(measured - rest) > ELSEWHERE_MS) measured - rest - moved.coerceAtMost(START_MS) else 0.0
+                    }
                     everPlayed = true
-                    est = measured
+                    est = measured - shift
+                    ahead = 0
                     markHeard = lastHeard
                     markAt = now
                 }
             }
+            val place = measured - shift
             val predicted = est + if (playing) dt.toDouble() else 0.0
-            val err = measured - predicted
+            val err = place - predicted
             est = when {
-                switched -> measured
-                playing -> if (abs(err) > SNAP_MS) measured else predicted + err * GAIN
+                playing && switched -> place
+                playing -> if (abs(err) > SNAP_MS) place else predicted + err * GAIN
                 // paused: settle softly onto the resting point, then stand perfectly still
-                now - stoppedAt < SETTLE_MS -> {
-                    rest += (measured - rest) * 0.05
+                now - stoppedAt < SETTLE_MS && abs(place - rest) < ELSEWHERE_MS -> {
+                    rest += (place - rest) * 0.05
+                    restHeard = lastHeard
                     est + (rest - est) * 0.08
                 }
                 else -> est
@@ -125,6 +155,8 @@ class PlayClock {
         pending = null
         lastHeard = -1
         everPlayed = false
+        againAt = 0
+        shift = 0.0
         ahead = 0
         est = 0.0
         estAt = 0
@@ -136,6 +168,9 @@ class PlayClock {
         private const val WINDOW_MS = 260L
         private const val SETTLE_MS = 900L
         private const val START_MS = 150.0
+        private const val HEARD_MS = 30.0
+        private const val ELSEWHERE_MS = 1200.0
+        private const val FRESH_MS = 4000L
         private const val JUMP_MS = 400.0
         private const val MAX_WAIT_MS = 3000L
         private const val SNAP_MS = 180.0
