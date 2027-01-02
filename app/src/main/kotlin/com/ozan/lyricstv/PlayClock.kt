@@ -1,6 +1,7 @@
 package com.ozan.lyricstv
 
 import kotlin.math.abs
+import kotlin.math.exp
 
 /**
  * Song position taken from the sound itself.
@@ -28,6 +29,11 @@ class PlayClock {
     private var againAt = 0L
     /** the phone may count on during a pause; until it says where the song is now, we know it ourselves */
     private var shift = 0.0
+    /** what the screen shows: it follows the measured position by running a little faster or slower, never by leaps */
+    private var shown = 0.0
+    private var shownAt = 0L
+    private var pace = 0.0
+    private var leap = true
 
     var playing = false
         private set
@@ -62,7 +68,8 @@ class PlayClock {
             }
             lastHeard = heard
         }
-        if (playing && now - markAt >= WINDOW_MS) {
+        // while sound is heard it is no pause; only the measurement is still finding its place
+        if (playing && now - markAt >= if (sounding == true) WINDOW_MS * 4 else WINDOW_MS) {
             // real playing covers about as much sound as time; a shaky measurement does not
             val moved = diff(lastHeard, markHeard) / RATE
             if (moved < (now - markAt) * 0.4 && moved > -JUMP_MS) {
@@ -132,21 +139,40 @@ class PlayClock {
                 // paused: settle softly onto the resting point, then stand perfectly still
                 now - stoppedAt < SETTLE_MS && abs(place - rest) < ELSEWHERE_MS -> {
                     rest += (place - rest) * 0.05
-                    restHeard = lastHeard
+                    if (sounding != true) restHeard = lastHeard
                     est + (rest - est) * 0.08
                 }
                 else -> est
             }
         }
+        // another song or another place in it; what comes just after a pause is only a correction
+        if (switched && abs(est - shown) > ELSEWHERE_MS / 3 && !(againAt != 0L && now - againAt < FRESH_MS)) leap = true
         estAt = now
         return switched
     }
 
-    /** Smooth position for drawing, extrapolated between ticks. */
+    /**
+     * Position for drawing. The measurement may correct itself several times, mostly just after
+     * a pause; the words then hurry or wait until they meet it, as one soft movement.
+     */
     @Synchronized
     fun positionMs(now: Long): Long {
-        val extra = if (playing) (now - estAt).coerceIn(0, 200) else 0
-        return (est + extra).toLong().coerceAtLeast(0)
+        val real = est + if (playing) (now - estAt).coerceIn(-50, 200).toDouble() else 0.0
+        val dt = now - shownAt
+        if (leap || dt > 400 || dt < -100 || abs(real - shown) > LEAP_MS) {
+            leap = false
+            shown = real
+            shownAt = now
+            pace = if (playing) 1.0 else 0.0
+        } else if (dt > 0) {
+            val go = if (playing) 1.0 else 0.0
+            val err = real - shown - go * dt
+            val want = (go + err / MEET_MS).coerceIn(0.0, 2.2)
+            pace += (want - pace) * (1 - exp(-dt / 70.0))
+            shown += pace * dt
+            shownAt = now
+        }
+        return shown.toLong().coerceAtLeast(0)
     }
 
     @Synchronized
@@ -161,6 +187,7 @@ class PlayClock {
         est = 0.0
         estAt = 0
         playing = false
+        leap = true
     }
 
     companion object {
@@ -173,6 +200,8 @@ class PlayClock {
         private const val FRESH_MS = 4000L
         private const val JUMP_MS = 400.0
         private const val MAX_WAIT_MS = 3000L
+        private const val LEAP_MS = 1500.0
+        private const val MEET_MS = 220.0
         private const val SNAP_MS = 180.0
         private const val GAIN = 0.06
         private const val SLACK = 441L

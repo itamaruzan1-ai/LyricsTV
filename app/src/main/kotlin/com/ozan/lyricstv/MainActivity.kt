@@ -50,10 +50,12 @@ class MainActivity : Activity() {
         stage.offsetLine = prefs.getInt(Settings.OFFSET_LINE, 0).toLong()
         stage.deviceName = Settings.name(prefs)
         stage.party = Party.on(prefs)
+        stage.motion = prefs.getBoolean(Settings.MOTION, true)
         setContentView(stage)
         if (intent.getBooleanExtra("demo", false)) {
             Ticks.slow = intent.getIntExtra("slow", 1).toLong().coerceAtLeast(1)
             demo = Demo(stage)
+            intent.getStringExtra("film")?.split("|")?.let { demo?.film(this, it[0], it[1], it[2]) }
             return
         }
         PlayerService.start(this)
@@ -80,6 +82,11 @@ class MainActivity : Activity() {
                 .setPositiveButton(R.string.allow) { _, _ -> prefs.edit().putBoolean("overlay_asked", true).apply(); overlay() }
                 .setNegativeButton(R.string.later, null).show()
         }
+    }
+
+    override fun onStop() {
+        stage.still()
+        super.onStop()
     }
 
     override fun onPause() {
@@ -247,6 +254,13 @@ class MainActivity : Activity() {
         // only when something is missing
         if (!android.provider.Settings.canDrawOverlays(this@MainActivity))
             add(Row(getString(R.string.set_overlay), R.drawable.i_warn, getString(R.string.set_overlay_note)) { overlay() })
+        head(R.string.group_cover)
+        val moving = prefs.getBoolean(Settings.MOTION, true)
+        add(Row(getString(R.string.set_motion), R.drawable.i_film, getString(R.string.set_motion_note), on = moving) {
+            prefs.edit().putBoolean(Settings.MOTION, !moving).apply()
+            stage.motion = !moving
+            if (!moving) service?.let { s -> s.track?.let(s::film) }
+        })
         head(R.string.group_words)
         val t = stage.service?.track
         val l = t?.lyrics

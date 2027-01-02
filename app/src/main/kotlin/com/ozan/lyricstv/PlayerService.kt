@@ -44,6 +44,9 @@ import kotlinx.coroutines.withContext
 /** Everything the screen needs to know about one song. */
 class Track(val title: String, val artist: String, val album: String, val metaDurationMs: Long) {
     @Volatile var cover: Cover? = null
+    /** the moving cover of the album, if there is one */
+    @Volatile var motion: java.io.File? = null
+    var motionJob: Job? = null
     @Volatile var lyrics: Lyrics? = null
     /** true once every source has answered */
     @Volatile var searched = false
@@ -77,6 +80,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         private set
     private var opened = false
     private lateinit var repo: LyricsRepo
+    private lateinit var films: MotionCovers
     private lateinit var session: MediaSessionCompat
     private var focus: AudioFocusRequest? = null
 
@@ -110,6 +114,7 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
         registerReceiver(dreams, IntentFilter(Intent.ACTION_DREAMING_STARTED).apply { addAction(Intent.ACTION_DREAMING_STOPPED) })
         repo = LyricsRepo(cacheDir)
+        films = MotionCovers(this)
         devices = Devices(Settings.of(this))
         party = Party(Settings.of(this))
         val nm = getSystemService(NotificationManager::class.java)
@@ -283,12 +288,16 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         if (old != null && old !== t) {
             old.artJob?.cancel()
             old.lyricsJob?.cancel()
+            old.motionJob?.cancel()
         }
+        if (t.motion == null && old != null && old.album.isNotBlank() && old.album == t.album && old.artist == t.artist) t.motion = old.motion
+        film(t)
         report()
     }
 
     private fun ended() {
         track?.lyricsJob?.cancel()
+        track?.motionJob?.cancel()
         next?.lyricsJob?.cancel()
         track = null
         next = null
@@ -446,6 +455,17 @@ class PlayerService : Service(), RaopCallbackHandler, LogListener, Source {
         }
     }
 
+    /** Looks for a moving cover once the song has settled: the words and the still cover come first. */
+    fun film(t: Track) {
+        if (t.motion != null || !Settings.of(this).getBoolean(Settings.MOTION, true)) return
+        t.motionJob?.cancel()
+        t.motionJob = scope.launch {
+            kotlinx.coroutines.delay(3500)
+            val f = withContext(Dispatchers.IO) { films.find(t, t.cover) }
+            if (track === t) t.motion = f
+        }
+    }
+
     private fun setArt(t: Track, b: Bitmap) {
         t.artJob?.cancel()
         t.artJob = scope.launch {
@@ -518,6 +538,7 @@ class BootReceiver : BroadcastReceiver() {
 object Settings {
     const val AUTO_OPEN = "auto_open"
     const val BOOT_OPEN = "boot_open"
+    const val MOTION = "motion"
     const val OFFSET_WORD = "offset_word"
     const val OFFSET_LINE = "offset_line"
     const val NAME = "name"

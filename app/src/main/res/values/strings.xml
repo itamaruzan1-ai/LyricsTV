@@ -24,6 +24,9 @@
     <string name="group_light">תאורה</string>
     <string name="group_link">חיבור ו־AirPlay</string>
     <string name="group_auto">הפעלה אוטומטית</string>
+    <string name="group_cover">עטיפה</string>
+    <string name="set_motion">עטיפה מונפשת</string>
+    <string name="set_motion_note">באלבומים שיש להם כזאת</string>
     <string name="group_words">מילות השיר</string>
     <string name="set_name">שם המכשיר</string>
     <string name="set_lock">מי יכול להתחבר</string>

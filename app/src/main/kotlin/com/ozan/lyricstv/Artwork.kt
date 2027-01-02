@@ -22,17 +22,19 @@ class Cover(val picture: Bitmap, val blur: Bitmap, val soft: Bitmap,
     }
 
     /** The same artwork, even in another size or compression: songs of one album. */
-    fun looksLike(o: Cover?): Boolean {
+    fun looksLike(o: Cover?, most: Float = 7f): Boolean {
         if (o == null) return false
         if (o === this) return true
         var sum = 0
         for (i in 0 until 256) for (sh in intArrayOf(0, 8, 16))
             sum += kotlin.math.abs((print[i] shr sh and 255) - (o.print[i] shr sh and 255))
-        return sum / 768f < 7f
+        return sum / 768f < most
     }
 }
 
 object Artwork {
+    private const val DIM = 0.42f
+
     fun decode(data: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(data, 0, data.size)
 
     fun prepare(src: Bitmap, size: Int): Cover {
@@ -73,6 +75,14 @@ object Artwork {
             px[i] = Color.HSVToColor(hsv)
         }
         repeat(3) { boxBlur(px, n, 7) }
+        // white words need a ground that is dark enough, also under a white or grey cover
+        var light = 0f
+        for (c in px) light += 0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)
+        light /= px.size * 255f
+        if (light > DIM) {
+            val k = (DIM + (light - DIM) * 0.25f) / light
+            for (i in px.indices) { val c = px[i]; px[i] = Color.rgb(((c shr 16 and 255) * k).toInt(), ((c shr 8 and 255) * k).toInt(), ((c and 255) * k).toInt()) }
+        }
         small.setPixels(px, 0, n, 0, 0, n, n)
         return small
     }

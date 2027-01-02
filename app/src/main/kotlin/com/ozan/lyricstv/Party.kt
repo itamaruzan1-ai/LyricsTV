@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 class LightKeeper(private val name: String, private val light: RoomLight, private val load: () -> String?, private val save: (String?) -> Unit,
                   private val seek: () -> Unit = {}, private val log: (String) -> Unit = {}, private val glideMs: Int = 2000, private val retryMs: Long = 30_000,
-                  late: End = End.BEFORE, private val hand: () -> Unit = {}) {
+                  late: End = End.BEFORE, private val hand: () -> Unit = {}, private val keepMs: Long = 12_000) {
     /** [visit] is one time of playing. Without [moves] the music is over, and [end] counts. [shades]: all colours of the song. */
     private class Wish(val visit: Int, val moves: ((Int) -> List<Stage>)?, val shades: IntArray?, val least: Int, val end: End)
 
@@ -110,19 +110,45 @@ class LightKeeper(private val name: String, private val light: RoomLight, privat
         save(if (b == null) null else JSONObject().put("before", b).apply { old?.let { o -> put("shades", org.json.JSONArray(o.toList())) } }.toString())
     }
 
-    private fun forget() { before = null; old = null; recent.clear(); keep() }
+    private fun forget() { before = null; fine = null; old = null; recent.clear(); keep() }
 
+    /** Every place our movements led through: where they ended, and the ways between, for a light may be asked or stopped there. */
     private fun known(): List<Glow> {
         val now = clock()
-        while (recent.size > 1 && now - recent.first().first > 12_000) recent.removeFirst()
-        return recent.map { it.second }
+        while (recent.size > 1 && now - recent.first().first > keepMs) recent.removeFirst()
+        val at = recent.map { it.second }
+        return at + at.zipWithNext { a, b -> (1..9).map { i -> Glow(CoverColours.mix(a.rgb, b.rgb, i / 10f), a.bright + (b.bright - a.bright) * i / 10) } }.flatten()
     }
 
-    /** Asks the light itself; a doubt is asked again after a moment, when nothing of ours moves any more. */
+    /** the last thing the light said that was in order. After a movement it may go on saying this, whatever it shows. */
+    private var fine: JSONObject? = null
+
+    private fun fits(r: JSONObject): Boolean {
+        val f = fine
+        val idle = clock() > movesUntil + 1000
+        val ok = light.ours(r, known(), idle) || f != null && light.level(r) != null && !light.strange(r, idle) && light.same(r, f)
+        if (ok) fine = r
+        return ok
+    }
+
+    /**
+     * Was the light changed from outside? Only what the light says again and again, without
+     * moving and without our having asked for it, is somebody's choice; anything else is a doubt.
+     */
     private fun touched(): Boolean {
-        if (light.ours(light.read(), known(), clock() > movesUntil + 250)) return false
-        Thread.sleep(light.pause)
-        return !light.ours(light.read(), known(), clock() > movesUntil + 250)
+        var r = light.read()
+        if (fits(r)) return false
+        var still = 0
+        for (i in 1..6) {
+            Thread.sleep(light.pause)
+            val n = light.read()
+            if (fits(n)) return false
+            still = if (light.same(n, r)) still + 1 else 0
+            r = n
+            if (still == 2) break
+        }
+        log("$name: says $r, asked for ${recent.lastOrNull()?.second}")
+        return true
     }
 
     private fun go(w: Wish, moves: (Int) -> List<Stage>) {
@@ -135,6 +161,7 @@ class LightKeeper(private val name: String, private val light: RoomLight, privat
             val left = before != null && old?.any { c -> light.ours(now, (1..100 step 7).map { Glow(c, it) }, false) } == true
             if (!left) before = now
             recent.clear()
+            fine = now
             base = light.level(before!!)?.coerceAtLeast(w.least) ?: 50
             dark = light.level(now) == null
             visit = w.visit

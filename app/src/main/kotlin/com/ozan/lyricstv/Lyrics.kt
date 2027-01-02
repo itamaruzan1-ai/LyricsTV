@@ -36,7 +36,7 @@ data class Lyrics(val lines: List<LyricLine>, val source: String, val rank: Int,
         fun held(w: Word, usual: Long): Float {
             val span = w.end - w.start
             val least = maxOf(1000L, usual * 19 / 10, (w.to - w.from) * 150L)
-            return if (span < least) 0f else (0.5f + (span - least) / 1200f).coerceAtMost(1f)
+            return if (span < least) 0f else (0.35f + (span - least) / 900f).coerceAtMost(1f)
         }
     }
 }

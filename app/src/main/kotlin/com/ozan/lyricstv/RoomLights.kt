@@ -171,7 +171,7 @@ class Stage(val glow: Glow, val ms: Int)
 
 /** What one light can do for [LightKeeper]. Every call may throw IOException. */
 interface RoomLight {
-    /** Everything needed to bring the light back to how it is now, and what it said by itself since the last look. */
+    /** Everything needed to bring the light back to how it is now. */
     fun read(): JSONObject
     /** One soft movement. [dark]: the light is off now. */
     fun flow(stages: List<Stage>, dark: Boolean, stop: () -> Boolean)
@@ -184,6 +184,10 @@ interface RoomLight {
     fun level(s: JSONObject): Int?
     /** Could everything in [s] come from us? [recent] is what we asked for lately, [idle] that nothing of ours moves now. */
     fun ours(s: JSONObject, recent: Collection<Glow>, idle: Boolean): Boolean
+    /** Is the light carrying out a movement that is not ours? */
+    fun strange(s: JSONObject, idle: Boolean) = false
+    /** Do two readings tell of the same light? */
+    fun same(a: JSONObject, b: JSONObject): Boolean
     /** After a doubt, how long to wait before asking again. */
     val pause: Long
     fun close()
@@ -242,13 +246,15 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
             .put("rgb", rgb)
         if (mode == "2") p["bg_ct"]?.toIntOrNull()?.takeIf { it > 0 }?.let { o.put("ct", it) }
         if (p["bg_flowing"] == "1") o.put("flow", p["bg_flow_params"].orEmpty())
-        val told = JSONArray()
-        line?.said?.let { l -> l.forEach { if (it.optString("method") == "props") it.optJSONObject("params")?.let(told::put) }; l.clear() }
-        return o.put("said", told)
+        line?.said?.clear()
+        return o
     }
 
     /** The whole movement in one command, which the lamp carries out by itself; two of them would make it jump. */
     override fun flow(stages: List<Stage>, dark: Boolean, stop: () -> Boolean) {
+        sent.addLast(stages[0].let { "${it.ms.coerceAtLeast(50)},1,${it.glow.rgb},${it.glow.bright.coerceIn(1, 100)}" })
+        if (dark) sent.addLast("50,1,${stages[0].glow.rgb},1")
+        while (sent.size > 8) sent.removeFirst()
         fun text(l: List<Stage>) = l.joinToString(",") { "${it.ms.coerceAtLeast(50)},1,${it.glow.rgb},${it.glow.bright.coerceIn(1, 100)}" }
         if (!dark) {
             call("bg_start_cf", stages.size, 1, text(stages))
@@ -295,19 +301,30 @@ class CeilingRing(private val host: () -> String, private val port: Int = PORT) 
 
     override fun level(s: JSONObject) = if (s.getBoolean("on")) s.getInt("bright") else null
 
+    /** the beginnings of the movements we gave lately: how the lamp names the one it is carrying out */
+    private val sent = ArrayDeque<String>()
+
+    private fun mine(flow: String) = flow.split(",").map { it.trim() }.drop(2).take(4).joinToString(",").let { it in sent }
+
+    /** this lamp names its movements in the way we do, so a strange one can be told apart at once */
+    private var speaks = false
+
+    override fun strange(s: JSONObject, idle: Boolean): Boolean {
+        if (!s.has("flow")) return false
+        if (mine(s.getString("flow"))) { speaks = true; return false }
+        return idle || speaks
+    }
+
+    override fun same(a: JSONObject, b: JSONObject) = listOf("on", "bright", "rgb", "ct").all { a.opt(it) == b.opt(it) }
+
     override fun ours(s: JSONObject, recent: Collection<Glow>, idle: Boolean): Boolean {
-        fun colour(c: Int) = recent.any { g -> intArrayOf(16, 8, 0).all { near(c shr it and 255, g.rgb shr it and 255, 16) } }
-        fun strength(b: Int) = recent.any { near(b, it.bright, 4) }
-        // we never turn it off, never make it white, and know when our own movements are over
-        if (!s.getBoolean("on") || s.has("ct") || idle && s.has("flow")) return false
-        if (!colour(s.getInt("rgb")) || !strength(s.getInt("bright"))) return false
-        val said = s.optJSONArray("said") ?: return true
-        for (i in 0 until said.length()) {
-            val p = said.getJSONObject(i)
-            fun n(k: String) = p.opt(k)?.toString()?.toIntOrNull()
-            if (p.opt("bg_power") == "off" || n("bg_rgb")?.let { !colour(it) } == true || n("bg_bright")?.let { !strength(it) } == true) return false
-        }
-        return true
+        // we never turn it off and never make it white
+        if (!s.getBoolean("on") || s.has("ct")) return false
+        if (strange(s, idle)) return false
+        // one of our own movements, though it may have begun late
+        if (s.has("flow") && mine(s.getString("flow"))) return true
+        val rgb = s.getInt("rgb")
+        return recent.any { g -> near(s.getInt("bright"), g.bright, 8) && intArrayOf(16, 8, 0).all { near(rgb shr it and 255, g.rgb shr it and 255, 26) } }
     }
 
     companion object {
@@ -417,10 +434,12 @@ class TvStrip(private val host: () -> String, private val port: Int = PORT) : Ro
 
     override fun level(s: JSONObject) = if (s.on()) (s.optInt("4", 500) / 10).coerceIn(1, 100) else null
 
+    override fun same(a: JSONObject, b: JSONObject) = listOf("1", "2", "3", "4", "5", "6").all { a.opt(it)?.toString() == b.opt(it)?.toString() }
+
     override fun ours(s: JSONObject, recent: Collection<Glow>, idle: Boolean) = s.on() && s.optInt("2") == 0 && s.coloured() && recent.any { g ->
         val want = colour(g.rgb, g.bright)
-        near(s.optInt("4"), want.getInt("4"), 40) && near(s.getInt("6"), want.getInt("6"), 50) &&
-            (want.getInt("6") < 60 || abs(s.getInt("5") - want.getInt("5")).let { min(it, 360 - it) <= 6 })
+        near(s.optInt("4"), want.getInt("4"), 80) && near(s.getInt("6"), want.getInt("6"), 120) &&
+            (want.getInt("6") < 150 || abs(s.getInt("5") - want.getInt("5")).let { min(it, 360 - it) <= 12 })
     }
 
     companion object {

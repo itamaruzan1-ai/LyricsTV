@@ -17,25 +17,80 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
-import android.view.View
+import android.view.TextureView
+import android.view.ViewGroup
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** The screen's clock. The demo can slow it down to film the animations frame by frame. */
 object Ticks {
     var slow = 1L
     private val zero = android.os.SystemClock.elapsedRealtime()
+    /** the moment this frame belongs to; even steps make movements even */
+    fun frame(drawing: Long): Long = if (slow == 1L) drawing + android.os.SystemClock.elapsedRealtime() - android.os.SystemClock.uptimeMillis() else now()
     fun now(): Long = if (slow == 1L) android.os.SystemClock.elapsedRealtime() else zero + (android.os.SystemClock.elapsedRealtime() - zero) / slow
 }
 
 /** The whole screen: moving cover colours, the cover, and the lyrics. Drawn once per frame. */
-class StageView(ctx: Context) : View(ctx) {
+class StageView(ctx: Context) : ViewGroup(ctx) {
+    // ---------- the moving cover ----------
+
+    private val film = TextureView(ctx)
+    private val films = MotionPlayer(film)
+    private var filmShow = 0f
+    private val round = Path()
+    var motion = true
+
+    init {
+        setWillNotDraw(false)
+        addView(film, LayoutParams(FILM, FILM))
+    }
+
+    override fun onMeasure(a: Int, b: Int) {
+        super.onMeasure(a, b)
+        film.measure(MeasureSpec.makeMeasureSpec(FILM, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(FILM, MeasureSpec.EXACTLY))
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = film.layout(0, 0, FILM, FILM)
+    /** the film is drawn in its place in the picture, by [drawFilm] */
+    override fun dispatchDraw(c: Canvas) {}
+
+    /** The screen is not seen any more. */
+    fun still() { films.show(null, false); filmShow = 0f }
+
+    /** The film lies in [rect], on top of the still cover, and comes softly. */
+    private fun drawFilm(c: Canvas, s: Scene?, radius: Float, a: Float, dt: Float) {
+        if (!c.isHardwareAccelerated) return
+        // when the music ends the film leaves together with its cover
+        val want = if (!motion) null else if (s == null) films.file else s.track.motion
+        // another song: the old film goes first, and softly
+        if (want != films.file && filmShow > 0.01f) filmShow = near(filmShow, 0f, 8f, dt)
+        else {
+            films.show(want, service?.clock?.playing == true)
+            filmShow = if (want == null) 0f else near(filmShow, if (films.alive && coverWas == null) 1f else 0f, 2.6f, dt)
+        }
+        val f = films.file
+        if (f == null) return
+        c.save()
+        round.rewind()
+        round.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        c.clipPath(round)
+        c.translate(rect.left, rect.top)
+        c.scale(rect.width() / FILM, rect.height() / FILM)
+        // never quite nothing: a view that is not drawn never gets a surface
+        film.alpha = (a * ease(filmShow)).coerceIn(0.004f, 1f)
+        drawChild(c, film, drawingTime)
+        c.restore()
+    }
+
+
     var service: Source? = null
     /** general corrections: word-timed and line-timed lyrics are made differently */
     var offsetWord = 0L
@@ -81,7 +136,14 @@ class StageView(ctx: Context) : View(ctx) {
                        val held: Float) {
         /** a word in one piece, whose letters can move by themselves */
         val free get() = cuts.isNotEmpty()
+        var whole: Pic? = null
+        var letters: Array<Pic>? = null
+        var halos: Array<Pic>? = null
+        fun drop() { whole = null; letters = null; halos = null }
     }
+
+    /** Letters drawn once into a picture. A picture can stand between two pixels, so it moves evenly where text would step. */
+    private class Pic(val b: Bitmap, val x: Float, val y: Float)
 
     private class Item(val start: Long, val end: Long, val line: LyricLine?, val main: StaticLayout?, val spots: List<Spot>,
                        val back: StaticLayout?, val backSpots: List<Spot>, val rtl: Boolean, val size: Float) {
@@ -90,6 +152,7 @@ class StageView(ctx: Context) : View(ctx) {
         var open = if (line == null) 0f else 1f
         var top = 0f
         var melt: Letters? = null
+        var speed = 0f
     }
 
     /** One song on screen. The previous one stays for a moment while it leaves. */
@@ -201,7 +264,7 @@ class StageView(ctx: Context) : View(ctx) {
     private fun ease(x: Float): Float { val v = x.coerceIn(0f, 1f); return v * v * (3 - 2 * v) }
 
     override fun onDraw(c: Canvas) {
-        val now = Ticks.now()
+        val now = Ticks.frame(drawingTime)
         val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1000f).coerceIn(0.001f, 0.05f)
         lastFrame = now
         time += dt
@@ -488,7 +551,8 @@ class StageView(ctx: Context) : View(ctx) {
             val v = artVinyl
             if (v != null) drawArt(c, v, coverX, cy, size, vinylTurn, ease(vinylShow)) else drawVinyl(c, coverX, cy, size / 2, ease(vinylShow))
         }
-        val now = coverNow ?: return
+        val now = coverNow
+        if (now == null) { if (c.isHardwareAccelerated) still(); return }
         val was = coverWas
         val a = ease(coverShow)
         val bump = if (meltWarp) sin(melt * PI.toFloat()) else 0f
@@ -509,6 +573,7 @@ class StageView(ctx: Context) : View(ctx) {
             paint(c, now.soft, a * ease((melt - 0.28f) / 0.4f), flow)
             paint(c, now.picture, a * ease((melt - 0.64f) / 0.36f), flow)
         }
+        drawFilm(c, s, size * 0.035f, a, dt)
         if (pauseShow > 0.01f) {
             fill.color = Color.BLACK
             fill.alpha = (105 * pauseShow * a).toInt()
@@ -586,11 +651,11 @@ class StageView(ctx: Context) : View(ctx) {
 
     private fun drawLyrics(c: Canvas, s: Scene, pos: Long, dt: Float, a: Float, out: Boolean) {
         val items = s.items
-        val x = w * 0.475f
+        val x = (w * 0.475f).roundToInt().toFloat()
         var active = 0
         if (!out) {
             // the list starts moving a touch before the line is sung
-            for (i in items.indices) if (items[i].start <= pos + 180) active = i else break
+            for (i in items.indices) if (items[i].start <= pos + 260) active = i else break
             var top = 0f
             for (it in items) {
                 if (it.line == null) {
@@ -608,11 +673,21 @@ class StageView(ctx: Context) : View(ctx) {
         for (i in items.indices) {
             val it = items[i]
             if (!out) {
-                val target = anchor + it.top - base
+                // at rest on a whole pixel, so that letters are sharp
+                val target = (anchor + it.top - base).roundToInt().toFloat()
                 if (it.y.isNaN()) it.y = if (fresh) target else target + h * 0.12f + (i - active).coerceIn(0, 8) * h * 0.035f
                 // lines further down follow a little later, like a wave
                 val lag = (i - active).coerceIn(0, 7)
-                it.y = if (abs(it.y - target) > h * 1.6f) target else near(it.y, target, 9.5f - lag * 0.85f, dt)
+                if (abs(it.y - target) > h * 1.6f) { it.y = target; it.speed = 0f } else {
+                    // a spring without a bounce: it starts as softly as it arrives
+                    val k = 12.5f - lag * 0.95f
+                    val e = it.y - target
+                    val m = (it.speed + k * e) * dt
+                    val q = exp(-k * dt)
+                    it.speed = (it.speed - k * m) * q
+                    it.y = target + (e + m) * q
+                    if (abs(it.y - target) < 0.05f && abs(it.speed) < 2f) { it.y = target; it.speed = 0f }
+                }
                 val singing = if (it.line == null) it.open else {
                     val on = pos >= it.start - 60 && (i == active || pos < it.end)
                     if (on) 1f else 0f
@@ -620,6 +695,9 @@ class StageView(ctx: Context) : View(ctx) {
                 it.glow = near(it.glow, singing, if (singing > it.glow) 11f else 5f, dt)
             }
             val y = it.y - if (out) (1 - a) * h * 0.08f else 0f
+            // the pictures of the next words are made before they are needed, one in a frame
+            if (!out && i in active..active + 1) prepare(it, i == active)
+            else if (it.glow < 0.01f) { it.spots.forEach { sp -> sp.drop() }; it.backSpots.forEach { sp -> sp.drop() } }
             if (y > h || y + it.size < 0) continue
             val mid = y + it.size / 2
             val edge = ease(mid / (h * 0.24f)) * ease((h * 1.0f - mid) / (h * 0.3f))
@@ -654,7 +732,7 @@ class StageView(ctx: Context) : View(ctx) {
                 if (fin > 0.003f) drawText(c, main, lyricPaint, it.spots, pos, alpha * fin, g)
             } else drawText(c, main, lyricPaint, it.spots, pos, alpha, g)
             it.back?.let { b ->
-                c.translate(0f, main.height + h * 0.011f)
+                c.translate(0f, (main.height + h * 0.011f).roundToInt().toFloat())
                 drawText(c, b, backPaint, it.backSpots, pos, alpha * 0.8f * if (n >= 0) ease((q - 0.5f) / 0.5f) else 1f, g)
             }
             c.restore()
@@ -677,93 +755,135 @@ class StageView(ctx: Context) : View(ctx) {
             if (alpha * g > 0.01f) drawSteady(c, l, p, spots, pos, alpha * g)
             return
         }
-        // words that pass stand still and only light up; a word the singer stays on comes alive
+        // every word floats up a little as it is sung and stays there; only one that the singer stays on grows
         val sung = alpha * (0.3f + 0.7f * g)
         val over = ((sung - rest) / (1 - rest).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+        val up = (p.textSize * 0.05f).roundToInt() * g
         for (sp in spots) {
-            val since = pos - sp.word.start
-            val span = (sp.word.end - sp.word.start).coerceAtLeast(1)
-            if (sp.held > 0f && since > 0 && since < span + 1500) {
-                drawHeld(c, l, p, sp, since.toFloat(), span.toFloat(), rest, sung, over, g)
+            val since = (pos - sp.word.start).toFloat()
+            val span = (sp.word.end - sp.word.start).coerceAtLeast(1).toFloat()
+            if (sp.held > 0f && since > -100 && since < span + 2300) {
+                drawHeld(c, l, p, sp, since, span, rest, sung, over, up, g)
                 continue
             }
+            val b = sp.whole ?: pic(l, p, sp, 0, sp.cuts.size - 1, 0f).also { sp.whole = it }
+            val y = b.y - if (sp.held > 0f) (if (since > 0) up else 0f) else up * glide((since + 40) / max(span * 1.1f, 560f))
             val done = since >= span
-            p.alpha = (255 * if (done) sung else rest).toInt()
-            run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base)
+            light.alpha = (255 * if (done) sung else rest).toInt()
+            c.drawBitmap(b.b, b.x, y, light)
             if (!done && since > 0) {
-                sweepOver(p, sp, since / span.toFloat(), 0f)
-                p.alpha = (255 * over).toInt()
-                run(c, l, p, sp, 0, sp.cuts.size - 1, sp.box.left, sp.base)
-                p.shader = null
+                light.shader = sweepOver(p, sp, since / span)
+                light.alpha = (255 * over).toInt()
+                c.drawBitmap(b.b, b.x, y, light)
+                light.shader = null
             }
         }
     }
 
-    /** Draws letters [a] until [b] of a word with their left side at [x]. */
-    private fun run(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, a: Int, b: Int, x: Float, y: Float) {
-        c.drawTextRun(l.text, sp.cuts[a], sp.cuts[b], l.getLineStart(sp.row), l.getLineEnd(sp.row), x, y, sp.rtl, p)
+    private val light = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    /** Letters [a] until [b] of a word as a picture, exactly where the text would be; [blur] makes it their glow. */
+    private fun pic(l: StaticLayout, p: TextPaint, sp: Spot, a: Int, b: Int, blur: Float): Pic {
+        val em = p.textSize
+        val pad = em * 0.18f + blur * 2.2f
+        val left = if (sp.rtl) sp.box.right - sp.edge[b] else sp.box.left + sp.edge[a]
+        val x = floor(left - pad)
+        val y = floor(sp.base - em * 1.1f - pad)
+        val wide = (sp.edge[b] - sp.edge[a] + 2 * pad + 2).toInt().coerceAtLeast(1)
+        val high = (em * 1.55f + 2 * pad).toInt().coerceAtLeast(1)
+        val out = Bitmap.createBitmap(wide, high, Bitmap.Config.ALPHA_8)
+        p.shader = null
+        p.alpha = 255
+        if (blur > 0) p.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        Canvas(out).drawTextRun(l.text, sp.cuts[a], sp.cuts[b], l.getLineStart(sp.row), l.getLineEnd(sp.row), left - x, sp.base - y, sp.rtl, p)
+        p.maskFilter = null
+        return Pic(out, x, y)
     }
 
-    /** The light that passes over a word; [shift] moves it for a letter that has moved. */
-    private fun sweepOver(p: TextPaint, sp: Spot, f: Float, shift: Float) {
-        val soft = p.textSize * 0.45f
+    private fun letters(l: StaticLayout, p: TextPaint, sp: Spot) = sp.letters ?: Array(sp.cuts.size - 1) { pic(l, p, sp, it, it + 1, 0f) }.also { sp.letters = it }
+    private fun halos(l: StaticLayout, p: TextPaint, sp: Spot) = sp.halos ?: Array(sp.cuts.size - 1) { pic(l, p, sp, it, it + 1, p.textSize * 0.13f) }.also { sp.halos = it }
+
+    private fun prepare(it: Item, now: Boolean) {
+        for ((l, p, spots) in listOf(Triple(it.main, lyricPaint, it.spots), Triple(it.back, backPaint, it.backSpots))) {
+            if (l == null || spots.any { sp -> !sp.free }) continue
+            for (sp in spots) {
+                if (sp.whole == null) { sp.whole = pic(l, p, sp, 0, sp.cuts.size - 1, 0f); if (!now) return }
+                else if (sp.held > 0f && sp.letters == null) { letters(l, p, sp); return }
+                else if (sp.held > 0f && sp.halos == null) { halos(l, p, sp); return }
+            }
+        }
+    }
+
+    /** The light that passes over a word. */
+    private fun sweepOver(p: TextPaint, sp: Spot, f: Float): Shader {
+        val soft = p.textSize * 0.55f
         val go = f.coerceIn(0f, 1f) * (sp.box.width() + soft)
         if (sp.rtl) {
             matrix.setScale(-soft, 1f)
-            matrix.postTranslate(sp.box.right + soft - go + shift, 0f)
+            matrix.postTranslate(sp.box.right + soft - go, 0f)
         } else {
             matrix.setScale(soft, 1f)
-            matrix.postTranslate(sp.box.left - soft + go + shift, 0f)
+            matrix.postTranslate(sp.box.left - soft + go, 0f)
         }
         sweep.setLocalMatrix(matrix)
-        p.shader = sweep
+        return sweep
     }
 
     private val lift = FloatArray(64)
+    private val rise = FloatArray(64)
 
     /**
      * A word the singer stays on. As the voice reaches a letter it grows, rises and glows, the
-     * others make room for it, and then it slowly comes to rest: a wave through the word.
+     * others make room for it, and then it slowly comes to rest: one long wave through the word.
      */
-    private fun drawHeld(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, since: Float, span: Float, rest: Float, sung: Float, over: Float, g: Float) {
-        val n = (sp.cuts.size - 1).coerceAtMost(lift.size)
+    private fun drawHeld(c: Canvas, l: StaticLayout, p: TextPaint, sp: Spot, since: Float, span: Float, rest: Float, sung: Float, over: Float, up: Float, g: Float) {
+        val one = letters(l, p, sp)
+        val glow = halos(l, p, sp)
+        val n = one.size.coerceAtMost(lift.size)
         val em = p.textSize
         val wide = sp.edge.last().coerceAtLeast(1f)
         val power = sp.held * g
         var extra = 0f
         for (i in 0 until n) {
-            // the moment the voice is on this letter
-            val at = span * (sp.edge[i] + sp.edge[i + 1]) / 2 / wide
-            val t = since - at + 180
-            lift[i] = power * ease(t / 560) * (1 - ease((t - 560) / 1050))
-            extra += (sp.edge[i + 1] - sp.edge[i]) * 0.11f * lift[i]
+            // since the voice came to this letter
+            val t = since - span * 0.92f * sp.edge[i] / wide + 100
+            lift[i] = power * glide(t / 900) * (1 - glide((t - 800) / 1500))
+            rise[i] = up * glide(t / 750) + 0.035f * em * lift[i]
+            extra += (sp.edge[i + 1] - sp.edge[i]) * GROW * lift[i]
         }
         val f = since / span
-        // how much wider the word is before the letter that is drawn now
-        var gone = 0f
-        for (i in 0 until n) {
-            val w = sp.edge[i + 1] - sp.edge[i]
-            val k = 1 + 0.11f * lift[i]
-            val own = w * (k - 1)
-            val move = if (sp.rtl) extra / 2 - gone - own / 2 else -extra / 2 + gone + own / 2
-            gone += own
-            val x = if (sp.rtl) sp.box.right - sp.edge[i + 1] else sp.box.left + sp.edge[i]
-            val y = sp.base - 0.06f * em * lift[i]
-            c.save()
-            c.translate(move, 0f)
-            c.scale(k, k, x + w / 2, y)
-            if (f < 1f) {
-                p.alpha = (255 * rest).toInt()
-                run(c, l, p, sp, i, i + 1, x, y)
-                sweepOver(p, sp, f, 0f)
-                p.alpha = (255 * over).toInt()
-            } else p.alpha = (255 * sung).toInt()
-            // one size of glow, only its strength changes: that is light work for the streamer
-            if (lift[i] > 0.02f) p.setShadowLayer(em * 0.2f, 0f, 0f, Color.argb((150 * lift[i] * sung).toInt().coerceIn(0, 255), 255, 255, 255))
-            run(c, l, p, sp, i, i + 1, x, y)
-            p.clearShadowLayer()
-            p.shader = null
-            c.restore()
+        // the light first, so that it never lies over a neighbour
+        for (pass in 0..1) {
+            // how much wider the word is before the letter that is drawn now
+            var gone = 0f
+            for (i in 0 until n) {
+                val w = sp.edge[i + 1] - sp.edge[i]
+                val k = 1 + GROW * lift[i]
+                val own = w * (k - 1)
+                val move = if (sp.rtl) extra / 2 - gone - own / 2 else -extra / 2 + gone + own / 2
+                gone += own
+                if (pass == 0 && lift[i] < 0.01f) continue
+                val x = if (sp.rtl) sp.box.right - sp.edge[i + 1] else sp.box.left + sp.edge[i]
+                c.save()
+                c.translate(move, -rise[i])
+                if (k != 1f) c.scale(k, k, x + w / 2, sp.base)
+                if (pass == 0) {
+                    val b = glow[i]
+                    light.alpha = (125 * lift[i] * sung).toInt().coerceIn(0, 255)
+                    c.drawBitmap(b.b, b.x, b.y, light)
+                } else {
+                    val b = one[i]
+                    light.alpha = (255 * if (f < 1f) rest else sung).toInt()
+                    c.drawBitmap(b.b, b.x, b.y, light)
+                    if (f > 0f && f < 1f) {
+                        light.shader = sweepOver(p, sp, f)
+                        light.alpha = (255 * over).toInt()
+                        c.drawBitmap(b.b, b.x, b.y, light)
+                        light.shader = null
+                    }
+                }
+                c.restore()
+            }
         }
     }
 
@@ -772,7 +892,7 @@ class StageView(ctx: Context) : View(ctx) {
         p.alpha = (255 * bright).toInt()
         for (sp in spots) {
             if (pos < sp.word.start) continue
-            if (pos < sp.word.end) sweepOver(p, sp, (pos - sp.word.start).toFloat() / (sp.word.end - sp.word.start).coerceAtLeast(1), 0f)
+            if (pos < sp.word.end) p.shader = sweepOver(p, sp, (pos - sp.word.start).toFloat() / (sp.word.end - sp.word.start).coerceAtLeast(1))
             c.save()
             c.clipRect(sp.box)
             l.draw(c)
@@ -1246,6 +1366,10 @@ class StageView(ctx: Context) : View(ctx) {
 
     private companion object {
         const val MESH = 14
+        /** how much a held letter grows */
+        const val GROW = 0.1f
+        /** the side of the moving cover */
+        const val FILM = 540
         const val FOG_W = 96
         const val FOG_H = 54
         const val FOG_EVERY = 0.2f

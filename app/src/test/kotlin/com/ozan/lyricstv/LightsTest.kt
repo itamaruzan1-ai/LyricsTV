@@ -169,6 +169,39 @@ class LightsTest {
         a.close()
     }
 
+    /**
+     * The message "the lights are yours" came although nobody had touched them: the lamp went on
+     * reporting a colour from the beginning of the song, and the strip was stopped halfway.
+     */
+    @Test fun nobodyTouchedAnything() {
+        val a = LightKeeper("ring", ring, { null }, { }, glideMs = 100, hand = { hands++ }, keepMs = 300)
+        a.move(1, song, moves = to(0xFF4000))
+        wait("first") { reported(0xFF4000) }
+        for (i in 1..5) {
+            Thread.sleep(500)
+            a.move(1, moves = to(song[i % 3], 0.6f))
+            wait("way $i") { shown.first == song[i % 3] }
+            // it still tells of the first colour
+            assertTrue(reported(0xFF4000))
+        }
+        led["1"] = 1
+        val b = LightKeeper("strip", strip, { null }, { }, glideMs = 100, hand = { hands++ })
+        b.move(1, song, moves = to(0xFF4000))
+        wait("strip") { led["5"] == 15 }
+        b.move(1, moves = to(0x0040FF, ms = 4000))
+        Thread.sleep(700)
+        // cut off in the middle, and once more, and one look at it on its way
+        b.move(1, moves = to(0x00FF40, ms = 4000))
+        Thread.sleep(700)
+        led["5"] = 77; led["6"] = 400
+        b.move(1, moves = to(0xFF4000))
+        Thread.sleep(600)
+        led["5"] = 135; led["6"] = 1000
+        wait("goes on") { led["5"] == 15 }
+        assertEquals(0, hands)
+        a.close(); b.close()
+    }
+
     @Test fun turningTheLightOffIsObeyed() {
         val a = onRing()
         a.move(1, song, moves = to(0xFF4000))
@@ -261,5 +294,24 @@ class LightsTest {
             val l = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (s, k) -> k * Math.pow((v shr s and 255) / 255.0, 2.2) }
             assertTrue("$c $l", l in 0.22..0.6)
         }
+    }
+}
+
+class PlaylistTest {
+    @Test fun theRightQualityIsTaken() {
+        val m = """#EXTM3U
+#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=1000000,CODECS="avc1.64001f",RESOLUTION=486x486,FRAME-RATE=29.970
+small.m3u8
+#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=1000000,CODECS="hvc1.2.4.L90",RESOLUTION=600x600
+hevc.m3u8
+#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=3000000,CODECS="avc1.64001f",RESOLUTION=768x768
+better.m3u8
+#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=900000,BANDWIDTH=9000000,CODECS="avc1.64001f",RESOLUTION=2160x2160
+huge.m3u8"""
+        val c = Playlist.choose(m, "https://a.apple.com/x/y/all.m3u8", 540)!!
+        assertEquals("https://a.apple.com/x/y/small.m3u8", c.url)
+        assertEquals(768, Playlist.choose(m, "https://a.apple.com/x/y/all.m3u8", 700)!!.side)
+        val one = "#EXTM3U\n#EXT-X-MAP:URI=\"f.mp4\",BYTERANGE=\"900@0\"\n#EXTINF:3,\n#EXT-X-BYTERANGE:5@900\nf.mp4\n#EXTINF:3,\nf.mp4\n"
+        assertEquals(listOf("https://a.apple.com/x/f.mp4"), Playlist.pieces(one, "https://a.apple.com/x/q.m3u8"))
     }
 }

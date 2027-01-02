@@ -71,3 +71,13 @@ sleep 8
 K 23; sleep 2; K 23; sleep 3; adb exec-out screencap -p > shots/19-search.png
 sleep 45; adb exec-out screencap -p > shots/20-result.png
 adb logcat -d -s AndroidRuntime:E > shots/log3.txt
+# a real moving cover: does it arrive and play? only very small pictures are kept
+adb shell am force-stop com.ozan.lyricstv
+adb logcat -c
+adb shell am start -W -n com.ozan.lyricstv/.MainActivity --ez demo true --es film "'Taylor Swift|Anti-Hero|Midnights'"
+sleep 32
+adb shell screenrecord --size 320x180 --bit-rate 1000000 --time-limit 8 /sdcard/film.mp4
+adb pull /sdcard/film.mp4 shots/film.mp4
+adb logcat -d | grep -iE "AndroidRuntime|LyricsTV|MediaPlayer|MediaCodec.*rror|NuPlayer.*rror" | tail -60 > shots/log4.txt
+U=$(curl -sS "https://artwork.boidu.dev/?s=Anti-Hero&a=Taylor%20Swift&al=Midnights" | python3 -c "import json,sys; print(json.load(sys.stdin)['animated'])")
+curl -sS "$U" | grep STREAM-INF > shots/playlist.txt

@@ -108,5 +108,11 @@ class Demo(stage: StageView) : Source {
         main.post(tick)
     }
 
+    /** Only for checking on the emulator: does a real album's moving cover arrive and play? */
+    fun film(ctx: android.content.Context, artist: String, title: String, album: String) = kotlin.concurrent.thread {
+        hebrew.motion = MotionCovers(ctx).find(Track(title, artist, album, 0), null)
+        android.util.Log.i("LyricsTV", "film: ${hebrew.motion?.length()}")
+    }
+
     fun stop() = main.removeCallbacks(tick)
 }

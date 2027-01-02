@@ -221,6 +221,8 @@ class CoreTest {
                     assertEquals(10_000.0, c.positionMs(t).toDouble(), 40.0)
                     var worst = 0.0
                     var said = false
+                    var was = c.positionMs(t)
+                    var step = 0L
                     while (t < 24_000) {
                         val since = t - 18_000
                         if (!said && told in 0..since) {
@@ -229,13 +231,43 @@ class CoreTest {
                             c.onProgress(start + jump, cur, start + jump + 44_100 * 200, t)
                         }
                         c.tick(stop + jump + (since * 44.1).toLong(), t, if (known) true else null)
-                        if (since > 260) worst = maxOf(worst, abs(c.positionMs(t) - (10_000.0 + since)))
+                        val p = c.positionMs(t)
+                        // it catches up as one movement: never back, and never a leap
+                        assertTrue(p >= was)
+                        step = maxOf(step, p - was)
+                        was = p
+                        if (since > 1700) worst = maxOf(worst, abs(p - (10_000.0 + since)))
                         t += 16
                     }
                     assertTrue("jump $jump told $told known $known: off by $worst", worst < 170)
+                    assertTrue("jump $jump told $told known $known: a leap of $step", step <= 40)
                 }
             }
         }
+    }
+
+    /** What was seen on the television: the measurement needs several tries after a pause. */
+    @Test fun aRestlessMeasurementAfterAPauseIsNotSeen() {
+        val c = PlayClock()
+        c.onProgress(0, 0, 44_100 * 100, 1000)
+        var t = 1000L
+        while (t < 11_000) { c.tick(((t - 1000) * 44.1).toLong(), t, true); c.positionMs(t); t += 16 }
+        while (t < 14_000) { c.tick(441_000, t, false); c.positionMs(t); t += 16 }
+        var was = c.positionMs(t)
+        var moves = 0
+        while (t < 18_000) {
+            val since = t - 14_000
+            val wrong = when (since) { in 200..450 -> 380; in 451..700 -> -260; in 701..950 -> 300; else -> 0 }
+            c.tick(((10_000 + since + wrong) * 44.1).toLong(), t, true)
+            val p = c.positionMs(t)
+            assertTrue("back at $since", p >= was)
+            assertTrue("leap of ${p - was} at $since", p - was <= 40)
+            if (since > 1000 && p - was !in 8..26) moves++
+            if (since > 1900) assertEquals((10_000 + since).toDouble(), p.toDouble(), 30.0)
+            was = p
+            t += 16
+        }
+        assertTrue("restless for $moves frames", moves < 45)
     }
 
     @Test fun anotherSongDuringAPause() {
