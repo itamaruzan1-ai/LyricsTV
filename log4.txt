@@ -1,0 +1,25 @@
+01-02 13:35:24.013   475  1326 I ActivityManager: Force stopping com.ozan.lyricstv appid=10076 user=0: from pid 7094
+01-02 13:35:24.013   475  1326 I ActivityManager: Killing 6987:com.ozan.lyricstv/u0a76 (adj 0): stop com.ozan.lyricstv due to from pid 7094
+01-02 13:35:24.014   475  1326 W ActivityTaskManager: Force removing ActivityRecord{e825e30 u0 com.ozan.lyricstv/.MainActivity t9 f}}: app died, no saved state
+01-02 13:35:24.022   475   565 W InputDispatcher: channel '1528bbb com.ozan.lyricstv/com.ozan.lyricstv.MainActivity (server)' ~ Consumer closed input channel or an error occurred.  events=0x9
+01-02 13:35:24.022   475   565 E InputDispatcher: channel '1528bbb com.ozan.lyricstv/com.ozan.lyricstv.MainActivity (server)' ~ Channel is unrecoverably broken and will be disposed!
+01-02 13:35:24.042   475  1221 D ConnectivityService: ConnectivityService NetworkRequestInfo binderDied(NetworkRequest [ TRACK_DEFAULT id=35, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10076 AdministratorUids: [] RequestorUid: 10076 RequestorPackageName: com.ozan.lyricstv] ], android.os.BinderProxy@d38423f)
+01-02 13:35:24.042   475   631 D ConnectivityService: releasing NetworkRequest [ TRACK_DEFAULT id=35, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10076 AdministratorUids: [] RequestorUid: 10076 RequestorPackageName: com.ozan.lyricstv] ] (release request)
+01-02 13:35:24.044   676   676 V AvrcpMediaPlayerList: onActiveSessionsChanged: number of controllers: 0
+01-02 13:35:24.044   475  1326 W InputDispatcher: Attempted to unregister already unregistered input channel '1528bbb com.ozan.lyricstv/com.ozan.lyricstv.MainActivity (server)'
+01-02 13:35:24.180   475   502 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.ozan.lyricstv/.MainActivity (has extras)} from uid 2000
+01-02 13:35:24.191   475   513 I ActivityManager: Start proc 7104:com.ozan.lyricstv/u0a76 for pre-top-activity {com.ozan.lyricstv/com.ozan.lyricstv.MainActivity}
+01-02 13:35:24.923   475   511 D ArtManagerInternalImpl: /data/misc/iorapd/com.ozan.lyricstv/36/com.ozan.lyricstv.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+01-02 13:35:24.925   475   511 I ActivityTaskManager: Displayed com.ozan.lyricstv/.MainActivity: +743ms
+01-02 13:35:30.410  7104  7128 I LyricsTV: motion: 486, 4201 KB
+01-02 13:35:30.410  7104  7128 I LyricsTV: film: 4302774
+01-02 13:35:30.425  7104  7135 D ProfileInstaller: Skipping profile installation for com.ozan.lyricstv
+01-02 13:35:35.618   387   387 I MediaPlayerService: media.extractor died. Sending death notification.
+01-02 13:35:35.618  7104  7126 E MediaPlayerNative: error (100, 1)
+01-02 13:35:35.733  7104  7104 E MediaPlayerNative: invoke failed: wrong state 0, mPlayer(0xc0e43760)
+01-02 13:35:35.733  7104  7104 E MediaPlayer: Error (100,1)
+01-02 13:35:35.733  7104  7104 I LyricsTV: motion: cannot play 100 1
+01-02 13:35:35.733  7104  7104 V MediaPlayer: resetDrmState:  mDrmInfo=null mDrmProvisioningThread=null mPrepareDrmInProgress=false mActiveDrmScheme=false
+01-02 13:35:35.733  7104  7104 V MediaPlayer: cleanDrmObj: mDrmObj=null mDrmSessionId=null
+01-02 13:35:35.817  7104  7104 W MediaPlayer: mediaplayer went away with unhandled events
+01-02 13:36:00.396  7154  7298 I katniss_interactor_UiActionExecutor: Foreground app = com.ozan.lyricstv

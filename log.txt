@@ -1,0 +1,70 @@
+--------- beginning of main
+--------- beginning of system
+01-02 13:26:29.903  2199  2199 E LyricsTV: server failed: native code missing: java.lang.UnsatisfiedLinkError: dlopen failed: library "libairplay_native.so" not found
+01-02 13:26:29.938  2199  2199 W LyricsTV: restart
+01-02 13:26:29.938  2199  2199 W LyricsTV: java.lang.NoClassDefFoundError: io.github.jqssun.airplay.bridge.NativeBridge
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.startServer(PlayerService.kt:159)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.restart(PlayerService.kt:148)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.look(PlayerService.kt:419)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.access$look(PlayerService.kt:70)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService$networks$1.onLinkPropertiesChanged$lambda$0(PlayerService.kt:411)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService$networks$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.os.Handler.handleCallback(Handler.java:938)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.os.Looper.loop(Looper.java:223)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.app.ActivityThread.main(ActivityThread.java:7656)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at java.lang.reflect.Method.invoke(Native Method)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:947)
+01-02 13:26:29.938  2199  2199 W LyricsTV: Caused by: java.lang.UnsatisfiedLinkError: dlopen failed: library "libairplay_native.so" not found
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1087)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1008)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at java.lang.System.loadLibrary(System.java:1664)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at io.github.jqssun.airplay.bridge.NativeBridge.<clinit>(NativeBridge.kt:8)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.startServer(PlayerService.kt:159)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at com.ozan.lyricstv.PlayerService.onStartCommand(PlayerService.kt:136)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.app.ActivityThread.handleServiceArgs(ActivityThread.java:4326)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.app.ActivityThread.access$1800(ActivityThread.java:237)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:1951)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+01-02 13:26:29.938  2199  2199 W LyricsTV: 	... 5 more
+Applications Graphics Acceleration Info:
+Uptime: 118197 Realtime: 118197
+
+** Graphics info for pid 2199 [com.ozan.lyricstv] **
+
+Stats since: 36782977493ns
+Total frames rendered: 1065
+Janky frames: 1065 (100.00%)
+50th percentile: 125ms
+90th percentile: 200ms
+95th percentile: 200ms
+99th percentile: 300ms
+Number Missed Vsync: 1036
+Number High input latency: 0
+Number Slow UI thread: 602
+Number Slow bitmap uploads: 68
+Number Slow issue draw commands: 1065
+Number Frame deadline missed: 1065
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=0 10ms=0 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=0 28ms=0 29ms=0 30ms=0 31ms=0 32ms=0 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=0 48ms=2 53ms=1 57ms=3 61ms=1 65ms=1 69ms=8 73ms=2 77ms=15 81ms=15 85ms=16 89ms=24 93ms=28 97ms=48 101ms=40 105ms=61 109ms=60 113ms=66 117ms=63 121ms=59 125ms=52 129ms=57 133ms=29 150ms=268 200ms=97 250ms=29 300ms=12 350ms=2 400ms=2 450ms=0 500ms=1 550ms=1 600ms=0 650ms=2 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 4950ms
+90th gpu percentile: 4950ms
+95th gpu percentile: 4950ms
+99th gpu percentile: 4950ms
+GPU HISTOGRAM: 1ms=0 2ms=7 3ms=11 4ms=11 5ms=11 6ms=4 7ms=10 8ms=18 9ms=5 10ms=10 11ms=17 12ms=8 13ms=14 14ms=9 15ms=7 16ms=8 17ms=10 18ms=11 19ms=13 20ms=9 21ms=14 22ms=6 23ms=7 24ms=4 25ms=5 4950ms=833
+Font Cache (CPU):
+  Size: 754.21 kB 
+  Glyph Count: 68 
+CPU Caches:
+GPU Caches:
+  Other:
+    Other: 30.28 KB (1 entry)
+    Buffer Object: 2.05 KB (2 entries)
+  Image:
+    Texture: 16.79 MB (113 entries)
+  Scratch:
+    RenderTarget: 2.00 MB (1 entry)
+    Texture: 2.14 MB (4 entries)
+    Buffer Object: 112.00 KB (3 entries)
+Other Caches:
+                         Current / Maximum
